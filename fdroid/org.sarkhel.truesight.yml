@@ -14,23 +14,34 @@ Description: |
   It unwraps redirect layers, strips common tracking query parameters,
   and keeps useful URL information intact.
 
-  The app is powered by a Kotlin Multiplatform core used across Android and iOS.
+  Tracking cleanup runs locally. Online resolution is enabled for new installs
+  and follows supported short links through intermediate and advertising domains
+  to their destinations. It can be disabled at any time. No accounts or analytics.
+
+  Powered by a Kotlin Multiplatform core; the distributable app is Android-only.
 
 RepoType: git
 Repo: https://github.com/techwizrd/truesight.git
 MaintainerNotes: |
   Android APK is built from the repository root using Gradle.
   iOS sources are present but not used for F-Droid builds.
+  Cross-store updates require reproducible signature copying from upstream APKs.
+  DO NOT SUBMIT until the exact tagged source reproduces the upstream APK.
+  The v0.1.1 tag must be created only after release validation.
 
 Builds:
-  - versionName: 0.1.0
-    versionCode: 1
-    commit: v0.1.0
+  - versionName: 0.1.1
+    versionCode: 2
+    commit: v0.1.1
+    subdir: app
     gradle:
       - yes
-    output: app/build/outputs/apk/release/app-release-unsigned.apk
 
 AutoUpdateMode: Version v%v
 UpdateCheckMode: Tags v\d+\.\d+\.\d+
-CurrentVersion: 0.1.0
-CurrentVersionCode: 1
+CurrentVersion: 0.1.1
+CurrentVersionCode: 2
+
+Binaries: https://github.com/techwizrd/truesight/releases/download/v%v/app-release.apk
+AllowedAPKSigningKeys:
+  - 7055b13c83fa696ed73f420a69b7654824ed29ee582641feedccfbfeabc57e0c

@@ -34,10 +34,10 @@ class UrlCleanerCoreTest {
     }
 
     @Test
-    fun rewritesTwitterToNitterWhenEnabled() {
+    fun preservesTwitterHost() {
         val dirty = "https://twitter.com/someuser/status/123?utm_source=share&id=9"
-        val cleaned = UrlCleanerCore.clean(dirty, CleanerPolicy(twitterToNitterEnabled = true))
-        assertEquals("https://nitter.net/someuser/status/123?id=9", cleaned)
+        val cleaned = UrlCleanerCore.clean(dirty, CleanerPolicy(remoteResolutionEnabled = true))
+        assertEquals("https://twitter.com/someuser/status/123?id=9", cleaned)
     }
 
     @Test
@@ -95,7 +95,7 @@ class UrlCleanerCoreTest {
     fun stripsMediumTrackingParamsOnMediumHosts() {
         val dirty = "https://medium.com/@team/story-title-abc123?source=linkShare-abc&sk=deadbeef&id=9"
         val cleaned = UrlCleanerCore.clean(dirty)
-        assertEquals("https://medium.com/@team/story-title-abc123?id=9", cleaned)
+        assertEquals("https://medium.com/@team/story-title-abc123?sk=deadbeef&id=9", cleaned)
     }
 
     @Test
@@ -208,10 +208,10 @@ class UrlCleanerCoreTest {
     }
 
     @Test
-    fun stripsPrefixedUtmAndAdCampaignKeysGlobally() {
+    fun stripsPrefixedUtmButPreservesAmbiguousApplicationKeys() {
         val dirty = "https://shop.example/product-item?ad_name=x&adset_name=y&omega_utm_source=facebook&omega_utm_medium=instagram_reels&omega_utm_campaign=spring&omega_ad_name=a&omega_adset_name=b&campaign_id=6981051624780&ad_id=6981051724980&variant=12345"
         val cleaned = UrlCleanerCore.clean(dirty)
-        assertEquals("https://shop.example/product-item?variant=12345", cleaned)
+        assertEquals("https://shop.example/product-item?ad_name=x&adset_name=y&omega_ad_name=a&omega_adset_name=b&campaign_id=6981051624780&ad_id=6981051724980&variant=12345", cleaned)
     }
 
     @Test

@@ -1,0 +1,4 @@
+Privacy first: instant local cleaning by default, with optional short-link resolution.
+Safer HTTPS requests, cancellation, and clear offline fallback.
+Preserve access links, seller choices, and valid URL punctuation.
+Accessible settings and more accurate cleaning summaries.

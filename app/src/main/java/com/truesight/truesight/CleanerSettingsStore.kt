@@ -3,17 +3,22 @@ package com.truesight.truesight
 import android.content.Context
 import androidx.core.content.edit
 import com.truesight.truesight.shared.CleanerPolicyStore
-import java.util.concurrent.atomic.AtomicLong
 
 class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersionProvider {
     private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-    private val policyVersion = AtomicLong(prefs.getLong(keyPolicyVersion, 0L))
 
     override fun currentVersion(): Long {
-        return policyVersion.get()
+        return prefs.getLong(keyPolicyVersion, 0L)
     }
 
     override fun loadPolicy(): CleanerPolicy {
+        synchronized(writeLock) {
+            if (!prefs.contains(keyRemoteResolution)) {
+                // Existing settings predate online resolution; retain their offline default.
+                val freshInstall = prefs.all.isEmpty()
+                prefs.edit { putBoolean(keyRemoteResolution, freshInstall) }
+            }
+        }
         return CleanerPolicy(
             googleShareRedirectEnabled = prefs.getBoolean(keyGoogleShareRedirect, true),
             googleShareStripEnabled = prefs.getBoolean(keyGoogleShareStrip, true),
@@ -26,7 +31,7 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
             instagramStripEnabled = prefs.getBoolean(keyInstagramStrip, true),
             ampCacheRedirectEnabled = prefs.getBoolean(keyAmpCacheRedirect, true),
             ampCacheStripEnabled = prefs.getBoolean(keyAmpCacheStrip, true),
-            twitterToNitterEnabled = prefs.getBoolean(keyTwitterToNitter, false),
+            remoteResolutionEnabled = prefs.getBoolean(keyRemoteResolution, false),
             adTracking = AdTrackingPolicy(
                 googleEnabled = prefs.getBoolean(keyGoogleAdsTrackingStrip, true),
                 metaEnabled = prefs.getBoolean(keyMetaAdsTrackingStrip, true),
@@ -42,8 +47,8 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
         )
     }
 
-    override fun savePolicy(policy: CleanerPolicy) {
-        val nextVersion = policyVersion.incrementAndGet()
+    override fun savePolicy(policy: CleanerPolicy) = synchronized(writeLock) {
+        val nextVersion = currentVersion() + 1
         prefs.edit {
             putBoolean(keyGoogleShareRedirect, policy.googleShareRedirectEnabled)
             putBoolean(keyGoogleShareStrip, policy.googleShareStripEnabled)
@@ -56,7 +61,7 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
             putBoolean(keyInstagramStrip, policy.instagramStripEnabled)
             putBoolean(keyAmpCacheRedirect, policy.ampCacheRedirectEnabled)
             putBoolean(keyAmpCacheStrip, policy.ampCacheStripEnabled)
-            putBoolean(keyTwitterToNitter, policy.twitterToNitterEnabled)
+            putBoolean(keyRemoteResolution, policy.remoteResolutionEnabled)
             putBoolean(keyGoogleAdsTrackingStrip, policy.adTracking.googleEnabled)
             putBoolean(keyMetaAdsTrackingStrip, policy.adTracking.metaEnabled)
             putBoolean(keyMicrosoftAdsTrackingStrip, policy.adTracking.microsoftEnabled)
@@ -69,9 +74,11 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
             putBoolean(keyUtmTrackingStrip, policy.utmTrackingStripEnabled)
             putLong(keyPolicyVersion, nextVersion)
         }
+        RemoteRedirectFollower.invalidateCache()
     }
 
     private companion object {
+        private val writeLock = Any()
         private const val prefsName = "cleaner_settings"
 
         private const val keyGoogleShareRedirect = "google_share_redirect_enabled"
@@ -85,7 +92,7 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
         private const val keyInstagramStrip = "instagram_strip_enabled"
         private const val keyAmpCacheRedirect = "amp_cache_redirect_enabled"
         private const val keyAmpCacheStrip = "amp_cache_strip_enabled"
-        private const val keyTwitterToNitter = "twitter_to_nitter_enabled"
+        private const val keyRemoteResolution = "remote_resolution_enabled"
         private const val keyGoogleAdsTrackingStrip = "google_ads_tracking_strip_enabled"
         private const val keyMetaAdsTrackingStrip = "meta_ads_tracking_strip_enabled"
         private const val keyMicrosoftAdsTrackingStrip = "microsoft_ads_tracking_strip_enabled"

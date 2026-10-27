@@ -14,7 +14,7 @@ final class IOSRedirectFollower: NSObject, RedirectFollower {
     }
 
     func follow(url: String, policy: CleanerPolicy) -> String {
-        guard shouldFollow(url: url, policy: policy) else {
+        guard policy.remoteResolutionEnabled && shouldFollow(url: url, policy: policy) else {
             return url
         }
 

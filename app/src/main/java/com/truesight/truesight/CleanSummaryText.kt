@@ -18,9 +18,10 @@ internal fun cleanedSummaryText(
         redirectsFollowed
     )
 
-    return context.getString(
-        R.string.cleaned_summary_template,
-        paramsPart,
-        redirectsPart
-    )
+    return when {
+        paramsRemoved == 0 && redirectsFollowed == 0 -> context.getString(R.string.link_ready)
+        redirectsFollowed == 0 -> context.getString(R.string.removed_summary, paramsPart)
+        paramsRemoved == 0 -> context.getString(R.string.followed_summary, redirectsPart)
+        else -> context.getString(R.string.cleaned_summary_template, paramsPart, redirectsPart)
+    }
 }

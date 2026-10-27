@@ -1,0 +1,18 @@
+Launcher and store icon
+The owner reports creating the existing icon with IconKitchen (https://icon.kitchen/).
+The output was already present in app/src/main/res before this release work.
+The glyph appears to be from Material Symbols; exact glyph and background provenance
+still require confirmation from the original export/project. Material Symbols are
+Apache-2.0: https://github.com/google/material-design-icons/blob/master/LICENSE.
+Do not mark the asset license audit complete until the export/source is confirmed.
+
+Feature graphic
+Layout and contour paths in config/release/feature-graphic.svg were created in this
+repository and use the project's Apache-2.0 license. The graphic embeds the existing
+store icon without altering it. Text is rendered using the system DejaVu Sans font.
+DejaVu licensing: https://dejavu-fonts.github.io/License.html.
+Render with rsvg-convert config/release/feature-graphic.svg -o fastlane/metadata/android/en-US/images/featureGraphic.png.
+
+Screenshots
+Capture the actual Android UI on an emulator with example.com sample links.
+Do not use personal links or private clipboard content.

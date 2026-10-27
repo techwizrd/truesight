@@ -9,7 +9,12 @@ final class IOSCleanerPolicyStore: CleanerPolicyStore {
     }
 
     func loadPolicy() -> CleanerPolicy {
-        CleanerPolicy(
+        if defaults.object(forKey: Keys.remoteResolution) == nil {
+            // Existing settings predate online resolution; retain their offline default.
+            let hasCleanerSettings = Keys.legacy.contains { defaults.object(forKey: $0) != nil }
+            defaults.set(!hasCleanerSettings, forKey: Keys.remoteResolution)
+        }
+        return CleanerPolicy(
             googleShareRedirectEnabled: defaults.object(forKey: Keys.googleShareRedirect) as? Bool ?? true,
             googleShareStripEnabled: defaults.object(forKey: Keys.googleShareStrip) as? Bool ?? true,
             redditRedirectEnabled: defaults.object(forKey: Keys.redditRedirect) as? Bool ?? true,
@@ -21,7 +26,7 @@ final class IOSCleanerPolicyStore: CleanerPolicyStore {
             instagramStripEnabled: defaults.object(forKey: Keys.instagramStrip) as? Bool ?? true,
             ampCacheRedirectEnabled: defaults.object(forKey: Keys.ampCacheRedirect) as? Bool ?? true,
             ampCacheStripEnabled: defaults.object(forKey: Keys.ampCacheStrip) as? Bool ?? true,
-            twitterToNitterEnabled: defaults.object(forKey: Keys.twitterToNitter) as? Bool ?? false
+            remoteResolutionEnabled: defaults.object(forKey: Keys.remoteResolution) as? Bool ?? false
         )
     }
 
@@ -37,7 +42,7 @@ final class IOSCleanerPolicyStore: CleanerPolicyStore {
         defaults.set(policy.instagramStripEnabled, forKey: Keys.instagramStrip)
         defaults.set(policy.ampCacheRedirectEnabled, forKey: Keys.ampCacheRedirect)
         defaults.set(policy.ampCacheStripEnabled, forKey: Keys.ampCacheStrip)
-        defaults.set(policy.twitterToNitterEnabled, forKey: Keys.twitterToNitter)
+        defaults.set(policy.remoteResolutionEnabled, forKey: Keys.remoteResolution)
     }
 }
 
@@ -53,5 +58,11 @@ private enum Keys {
     static let instagramStrip = "instagram_strip_enabled"
     static let ampCacheRedirect = "amp_cache_redirect_enabled"
     static let ampCacheStrip = "amp_cache_strip_enabled"
-    static let twitterToNitter = "twitter_to_nitter_enabled"
+    static let remoteResolution = "remote_resolution_enabled"
+    static let legacy = [
+        googleShareRedirect, googleShareStrip, redditRedirect, redditStrip,
+        amazonRedirect, amazonStrip, amazonRemoveAffiliateTag,
+        instagramRedirect, instagramStrip, ampCacheRedirect, ampCacheStrip,
+        "twitter_to_nitter_enabled"
+    ]
 }

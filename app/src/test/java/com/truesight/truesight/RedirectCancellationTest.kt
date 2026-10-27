@@ -1,0 +1,221 @@
+package com.truesight.truesight
+
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Timeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RedirectCancellationTest {
+    private val policy = CleanerPolicy(remoteResolutionEnabled = true)
+
+    @After fun clearCache() {
+        RemoteRedirectFollower.invalidateCache()
+    }
+
+    @Test fun cancellationClosesTheActiveHttpCall() = runBlocking {
+        val started = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val factory = Call.Factory { BlockingCall(it, started, cancelled) }
+        val job = async(Dispatchers.Default) {
+            RemoteRedirectFollower.followCancellable("https://amzn.to/cancel", policy, factory)
+        }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        job.cancelAndJoin()
+        assertTrue(cancelled.await(1, TimeUnit.SECONDS))
+    }
+
+    @Test fun deadlineCancelsTheCallAndPreferencesInvalidateActiveRequests() = runBlocking {
+        val started = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val factory = Call.Factory { BlockingCall(it, started, cancelled) }
+        val job = async(Dispatchers.Default) {
+            withTimeoutOrNull(500) {
+                RemoteRedirectFollower.followCancellable("https://amzn.to/timeout", policy, factory)
+            }
+        }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        job.await()
+        assertTrue(cancelled.await(1, TimeUnit.SECONDS))
+
+        val secondStarted = CountDownLatch(1)
+        val secondCancelled = CountDownLatch(1)
+        val second = async(Dispatchers.Default) {
+            RemoteRedirectFollower.followCancellable(
+                "https://amzn.to/settings",
+                policy,
+                Call.Factory {
+                    BlockingCall(it, secondStarted, secondCancelled)
+                }
+            )
+        }
+        assertTrue(secondStarted.await(2, TimeUnit.SECONDS))
+        RemoteRedirectFollower.invalidateCache()
+        assertTrue(second.await().unavailable)
+        assertTrue(secondCancelled.await(1, TimeUnit.SECONDS))
+    }
+
+    @Test fun rejectsPrivateRedirectWithoutCreatingASecondCall() = runBlocking {
+        val requested = mutableListOf<String>()
+        val result = RemoteRedirectFollower.followCancellable(
+            "https://amzn.to/private",
+            policy,
+            Call.Factory {
+                requested += it.url.toString()
+                ImmediateCall(it, "https://169.254.169.254/metadata")
+            }
+        )
+        assertTrue(result.unavailable)
+        assertEquals(listOf("https://amzn.to/private"), requested)
+    }
+
+    @Test fun reachesTerminalDestinationAndCachesOnlySuccess() = runBlocking {
+        var requests = 0
+        val factory = Call.Factory {
+            requests++
+            ImmediateCall(it, if (it.url.host == "amzn.to") "https://example.com/story" else null)
+        }
+        val first = RemoteRedirectFollower.followCancellable("https://amzn.to/cache", policy, factory)
+        val second = RemoteRedirectFollower.followCancellable("https://amzn.to/cache", policy, factory)
+        assertEquals("https://example.com/story", first.resolvedUrl)
+        assertFalse(first.unavailable)
+        assertEquals(first, second)
+        assertEquals(2, requests)
+        RemoteRedirectFollower.invalidateCache()
+        RemoteRedirectFollower.followCancellable("https://amzn.to/cache", policy, factory)
+        assertEquals(4, requests)
+    }
+
+    @Test fun googleShareFollowsAdDomainAndCleansTheFinalDestination() = runBlocking {
+        for (host in listOf("share.google.com", "share.google")) {
+            val start = "https://$host/multi-hop"
+            val ad = "https://ads.example/click?id=123"
+            val intermediate = "https://redirect.example/next"
+            val destination = "https://publisher.example/story?utm_source=ad&id=42"
+            val redirects = mapOf(start to ad, ad to intermediate, intermediate to destination)
+            val requested = mutableListOf<String>()
+            val factory = Call.Factory {
+                requested += it.url.toString()
+                ImmediateCall(it, redirects[it.url.toString()])
+            }
+            val result = RemoteRedirectFollower.followCancellable(start, policy, factory)
+            assertEquals(destination, result.resolvedUrl)
+            assertEquals(3, result.redirectCount)
+            assertFalse(result.unavailable)
+            assertEquals(listOf(start, ad, intermediate, destination), requested)
+            assertEquals("https://publisher.example/story?id=42", UrlCleaner.clean(result.resolvedUrl, policy))
+            assertEquals(result, RemoteRedirectFollower.followCancellable(start, policy, factory))
+            assertEquals(4, requested.size)
+        }
+    }
+
+    @Test fun rejectsPrivateDestinationAfterAnExternalIntermediate() = runBlocking {
+        val start = "https://share.google.com/unsafe-chain"
+        val ad = "https://ads.example/click"
+        val requested = mutableListOf<String>()
+        val result = RemoteRedirectFollower.followCancellable(
+            start,
+            policy,
+            Call.Factory {
+                requested += it.url.toString()
+                ImmediateCall(it, if (it.url.toString() == start) ad else "https://169.254.169.254/metadata")
+            }
+        )
+        assertTrue(result.unavailable)
+        assertEquals(listOf(start, ad), requested)
+    }
+
+    @Test fun doesNotCacheFailuresOrBypassAConfiguredProxy() = runBlocking {
+        var calls = 0
+        val factory = Call.Factory {
+            calls++
+            ImmediateCall(it, "https://127.0.0.1/private")
+        }
+        repeat(2) {
+            assertTrue(RemoteRedirectFollower.followCancellable("https://amzn.to/retry", policy, factory).unavailable)
+        }
+        assertEquals(2, calls)
+        val previous = java.net.ProxySelector.getDefault()
+        try {
+            java.net.ProxySelector.setDefault(object : java.net.ProxySelector() {
+                override fun select(uri: java.net.URI) = listOf(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", 8080)))
+                override fun connectFailed(uri: java.net.URI, sa: java.net.SocketAddress, ioe: IOException) = Unit
+            })
+            val result = RemoteRedirectFollower.followCancellable("https://amzn.to/proxy", policy, factory)
+            assertTrue(result.unavailable)
+            assertEquals(2, calls)
+        } finally {
+            java.net.ProxySelector.setDefault(previous)
+        }
+    }
+
+    @Test fun preferenceChangeSuppressesRequestsThatHaveNotStarted() = runBlocking {
+        val beforeChange = RemoteRedirectFollower.currentGeneration()
+        RemoteRedirectFollower.invalidateCache()
+        var calls = 0
+        val result = RemoteRedirectFollower.followCancellable(
+            "https://amzn.to/queued-before-disable",
+            policy,
+            Call.Factory {
+                calls++
+                ImmediateCall(it, "https://example.com/story")
+            },
+            expectedGeneration = beforeChange
+        )
+        assertTrue(result.unavailable)
+        assertEquals(0, calls)
+    }
+
+    private abstract class TestCall(private val request: Request) : Call by OkHttpClient().newCall(request) {
+        override fun request() = request
+        override fun timeout() = Timeout()
+        override fun isExecuted() = true
+        override fun enqueue(responseCallback: Callback) = error("Not used")
+        public override fun clone(): Call = error("Not used")
+    }
+
+    private class BlockingCall(
+        request: Request,
+        private val started: CountDownLatch,
+        private val cancelled: CountDownLatch
+    ) : TestCall(request) {
+        override fun execute(): Response {
+            started.countDown()
+            try {
+                cancelled.await()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            throw IOException("Cancelled")
+        }
+        override fun cancel() {
+            cancelled.countDown()
+        }
+        override fun isCanceled() = cancelled.count == 0L
+    }
+
+    private class ImmediateCall(request: Request, private val location: String?) : TestCall(request) {
+        override fun execute(): Response = Response.Builder().request(request()).protocol(Protocol.HTTP_1_1)
+            .code(if (location == null) 200 else 302).message("Response")
+            .apply { if (location != null) header("Location", location) }
+            .body("".toResponseBody()).build()
+        override fun cancel() = Unit
+        override fun isCanceled() = false
+    }
+}

@@ -20,7 +20,9 @@ internal enum class CleanerStatus {
 
 internal enum class AppScreen {
     Cleaner,
-    Settings
+    Settings,
+    Privacy,
+    Notices
 }
 
 internal data class CleanerUiState(
@@ -33,7 +35,8 @@ internal data class CleanerUiState(
     val showActionSheet: Boolean = false,
     val policy: CleanerPolicy = CleanerPolicy(),
     val currentScreen: AppScreen = AppScreen.Cleaner,
-    val isCleaning: Boolean = false
+    val isCleaning: Boolean = false,
+    val resolutionUnavailable: Boolean = false
 )
 
 internal class CleanerViewModel(
@@ -64,8 +67,16 @@ internal class CleanerViewModel(
         uiState = uiState.copy(currentScreen = AppScreen.Settings)
     }
 
+    fun openPrivacy() {
+        uiState = uiState.copy(currentScreen = AppScreen.Privacy)
+    }
+
+    fun openNotices() {
+        uiState = uiState.copy(currentScreen = AppScreen.Notices)
+    }
+
     fun backToCleaner() {
-        uiState = uiState.copy(currentScreen = AppScreen.Cleaner)
+        uiState = uiState.copy(currentScreen = if (uiState.currentScreen == AppScreen.Privacy || uiState.currentScreen == AppScreen.Notices) AppScreen.Settings else AppScreen.Cleaner)
     }
 
     fun dismissActionSheet() {
@@ -73,9 +84,9 @@ internal class CleanerViewModel(
     }
 
     fun onPolicyChanged(updatedPolicy: CleanerPolicy) {
+        requestTracker.nextRequestId()
         cleaningJob?.cancel()
         settingsStore.savePolicy(updatedPolicy)
-        RemoteRedirectFollower.invalidateCache()
         uiState = uiState.copy(policy = updatedPolicy, isCleaning = false)
     }
 
@@ -83,7 +94,12 @@ internal class CleanerViewModel(
         val requestId = requestTracker.nextRequestId()
         cleaningJob?.cancel()
         cleaningJob = viewModelScope.launch {
-            uiState = uiState.copy(isCleaning = true)
+            uiState = uiState.copy(
+                isCleaning = true,
+                policy = settingsStore.loadPolicy(),
+                showActionSheet = false,
+                resolutionUnavailable = false
+            )
             val firstUrl = UrlExtractor.extractFirstUrl(sourceText)
             if (firstUrl == null) {
                 if (requestTracker.isLatest(requestId)) {
@@ -110,7 +126,8 @@ internal class CleanerViewModel(
                         CleanerStatus.Cleaned
                     },
                     showActionSheet = true,
-                    isCleaning = false
+                    isCleaning = false,
+                    resolutionUnavailable = cleanResult.resolutionUnavailable
                 )
             }
         }

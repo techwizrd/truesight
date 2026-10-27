@@ -1,14 +1,16 @@
 package com.truesight.truesight
 
-import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import com.truesight.truesight.shared.UrlCleanerCore
 
 object UrlCleaner {
     data class CleanedLinkResult(
         val cleanedUrl: String,
         val paramsRemoved: Int,
-        val redirectsFollowed: Int
+        val redirectsFollowed: Int,
+        val resolutionUnavailable: Boolean = false
     )
 
     fun clean(url: String): String {
@@ -36,47 +38,22 @@ object UrlCleaner {
     }
 
     suspend fun cleanWithResolvedRedirectsWithStats(url: String, policy: CleanerPolicy): CleanedLinkResult {
+        val networkGeneration = if (policy.remoteResolutionEnabled) RemoteRedirectFollower.currentGeneration() else 0L
         return withContext(Dispatchers.IO) {
-            var redirectsFollowed = 0
-            val cleaned = com.truesight.truesight.shared.UrlCleanerCore.clean(url, policy) { input ->
-                val followResult = RemoteRedirectFollower.followWithResult(input, policy)
-                redirectsFollowed += followResult.redirectCount
-                followResult.resolvedUrl
+            val local = UrlCleanerCore.cleanWithStats(url, policy)
+            if (!policy.remoteResolutionEnabled) {
+                return@withContext CleanedLinkResult(local.cleanedUrl, local.paramsRemoved, 0)
             }
-
+            val followed = withTimeoutOrNull(RemoteRedirectFollower.totalTimeoutMs) {
+                RemoteRedirectFollower.followCancellable(local.cleanedUrl, policy, expectedGeneration = networkGeneration)
+            } ?: RemoteRedirectFollower.RedirectFollowResult(local.cleanedUrl, 0, unavailable = true)
+            val final = UrlCleanerCore.cleanWithDetectedSoftware(followed.resolvedUrl, policy, followed.detectedSoftware)
             CleanedLinkResult(
-                cleanedUrl = cleaned,
-                paramsRemoved = estimateRemovedParams(url, cleaned),
-                redirectsFollowed = redirectsFollowed
+                cleanedUrl = final.cleanedUrl,
+                paramsRemoved = local.paramsRemoved + final.paramsRemoved,
+                redirectsFollowed = followed.redirectCount,
+                resolutionUnavailable = followed.unavailable
             )
         }
-    }
-
-    private fun estimateRemovedParams(originalUrl: String, cleanedUrl: String): Int {
-        val originalCount = countQueryParams(originalUrl)
-        val cleanedCount = countQueryParams(cleanedUrl)
-        return (originalCount - cleanedCount).coerceAtLeast(0)
-    }
-
-    private fun countQueryParams(url: String): Int {
-        val rawQuery = url.toUri().encodedQuery ?: return 0
-        if (rawQuery.isBlank()) {
-            return 0
-        }
-
-        var count = 0
-        var start = 0
-        while (start <= rawQuery.length) {
-            val separatorIndex = rawQuery.indexOf('&', start)
-            val end = if (separatorIndex == -1) rawQuery.length else separatorIndex
-            if (end > start) {
-                count += 1
-            }
-            if (separatorIndex == -1) {
-                break
-            }
-            start = separatorIndex + 1
-        }
-        return count
     }
 }

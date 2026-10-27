@@ -145,6 +145,7 @@ private fun ShareOverlaySheet(
                         ShareSheetContentState.Cleaning -> CleaningContent()
                         ShareSheetContentState.Ready -> {
                             ReadyContent(
+                                resolutionUnavailable = uiState.resolutionUnavailable,
                                 originalUrl = uiState.originalUrl ?: return@Crossfade,
                                 cleanedUrl = uiState.cleanedUrl.orEmpty(),
                                 paramsRemoved = uiState.paramsRemoved,
@@ -307,6 +308,7 @@ private fun CleaningContent() {
 
 @Composable
 private fun ReadyContent(
+    resolutionUnavailable: Boolean,
     originalUrl: String,
     cleanedUrl: String,
     paramsRemoved: Int,
@@ -325,6 +327,9 @@ private fun ReadyContent(
                 ),
                 style = MaterialTheme.typography.titleMedium
             )
+            if (resolutionUnavailable) {
+                Text(text = stringResource(R.string.resolution_unavailable))
+            }
             Text(
                 text = stringResource(R.string.original_url),
                 style = MaterialTheme.typography.labelLarge

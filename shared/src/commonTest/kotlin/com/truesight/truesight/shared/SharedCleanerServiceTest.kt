@@ -8,7 +8,7 @@ class SharedCleanerServiceTest {
     @Test
     fun usesPolicyStoreAndRedirectFollower() {
         val store = object : CleanerPolicyStore {
-            override fun loadPolicy(): CleanerPolicy = CleanerPolicy(twitterToNitterEnabled = true)
+            override fun loadPolicy(): CleanerPolicy = CleanerPolicy(remoteResolutionEnabled = true)
             override fun savePolicy(policy: CleanerPolicy) = Unit
         }
 
@@ -19,7 +19,7 @@ class SharedCleanerServiceTest {
         val service = SharedCleanerService(store, follower)
         val cleaned = service.cleanUrl("https://amzn.to/abc")
 
-        assertEquals("https://nitter.net/someuser/status/123?id=9", cleaned)
+        assertEquals("https://x.com/someuser/status/123?id=9", cleaned)
     }
 
     @Test

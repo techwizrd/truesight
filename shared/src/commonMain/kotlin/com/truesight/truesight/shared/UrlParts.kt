@@ -10,6 +10,11 @@ internal data class UrlParts(
     val rawQuery: String?,
     val rawFragment: String?
 ) {
+    fun isSigned(): Boolean {
+        val keys = rawQuery?.split('&')?.map { decodeUrlValue(it.substringBefore('=')).lowercase() }.orEmpty()
+        return keys.any { it in setOf("x-amz-signature", "x-goog-signature", "signature", "sig") }
+    }
+
     fun build(rawQueryOverride: String? = rawQuery): String {
         val builder = StringBuilder()
             .append(scheme)

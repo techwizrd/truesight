@@ -15,7 +15,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,7 +80,7 @@ internal fun LinkStripperApp(
     val cleanerViewModel: CleanerViewModel = viewModel(factory = factory)
     val uiState = cleanerViewModel.uiState
 
-    BackHandler(enabled = uiState.currentScreen == AppScreen.Settings) {
+    BackHandler(enabled = uiState.currentScreen != AppScreen.Cleaner) {
         cleanerViewModel.backToCleaner()
     }
 
@@ -111,6 +111,8 @@ internal fun LinkStripperApp(
                 when (screen) {
                     AppScreen.Cleaner -> CleanerScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel)
                     AppScreen.Settings -> SettingsScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel)
+                    AppScreen.Privacy -> InformationContent(isPrivacy = true)
+                    AppScreen.Notices -> InformationContent(isPrivacy = false)
                 }
             }
         }
@@ -137,13 +139,17 @@ private fun CleanerTopBar(
             Text(
                 text = if (currentScreen == AppScreen.Cleaner) {
                     stringResourceSafe(context, R.string.app_name)
+                } else if (currentScreen == AppScreen.Notices) {
+                    stringResourceSafe(context, R.string.open_source_notices)
+                } else if (currentScreen == AppScreen.Privacy) {
+                    stringResourceSafe(context, R.string.privacy_policy)
                 } else {
                     stringResourceSafe(context, R.string.cleaning_preferences_title)
                 }
             )
         },
         navigationIcon = {
-            if (currentScreen == AppScreen.Settings) {
+            if (currentScreen != AppScreen.Cleaner) {
                 IconButton(onClick = onBackToCleaner) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -204,6 +210,9 @@ private fun CleanerActionSheet(
                     ),
                     style = MaterialTheme.typography.titleMedium
                 )
+                if (uiState.resolutionUnavailable) {
+                    Text(text = stringResource(R.string.resolution_unavailable))
+                }
                 Text(
                     text = stringResourceSafe(context, R.string.original_url),
                     style = MaterialTheme.typography.labelLarge
@@ -372,6 +381,12 @@ private fun SettingsScreenContent(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        OutlinedButton(onClick = cleanerViewModel::openPrivacy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.privacy_policy))
+        }
+        OutlinedButton(onClick = cleanerViewModel::openNotices, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.open_source_notices))
+        }
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(12.dp),
@@ -478,6 +493,17 @@ private fun CleaningPreferencesCard(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        SettingsToggleRow(
+            labelResId = R.string.setting_remote_resolution,
+            checked = policy.remoteResolutionEnabled,
+            onCheckedChange = { onPolicyChanged(policy.copy(remoteResolutionEnabled = it)) }
+        )
+        Text(
+            text = stringResource(R.string.setting_remote_resolution_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        HorizontalDivider()
         domainPolicySections.forEachIndexed { index, section ->
             DomainSettingsSection(
                 titleResId = section.titleResId,
@@ -499,12 +525,6 @@ private fun CleaningPreferencesCard(
                 HorizontalDivider()
             }
         }
-        HorizontalDivider()
-        SettingsToggleRow(
-            labelResId = R.string.setting_twitter_to_nitter,
-            checked = policy.twitterToNitterEnabled,
-            onCheckedChange = { onPolicyChanged(policy.copy(twitterToNitterEnabled = it)) }
-        )
         HorizontalDivider()
         Text(
             text = stringResource(R.string.settings_general_tracking_title),
@@ -608,18 +628,24 @@ internal fun SettingsToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(
+            .toggleable(
+                value = checked,
                 enabled = enabled,
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) }
-            ),
+                onValueChange = onCheckedChange
+            )
+            .heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = stringResource(labelResId), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = stringResource(labelResId),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f).padding(end = 12.dp)
+        )
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = null
         )
     }
 }
@@ -772,5 +798,24 @@ private fun stringResourceSafe(context: Context, resId: Int, vararg formatArgs: 
         context.getString(resId)
     } else {
         context.getString(resId, *formatArgs)
+    }
+}
+
+@Composable
+private fun InformationContent(isPrivacy: Boolean) {
+    val context = LocalContext.current
+    val policy = remember(context, isPrivacy) {
+        context.assets.open(if (isPrivacy) "privacy.txt" else "notices.txt").bufferedReader().use { it.readText() }
+    }
+    Column(
+        modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(policy, style = MaterialTheme.typography.bodyMedium)
+        if (isPrivacy) {
+            OutlinedButton(onClick = { openCleanedUrl(context, "https://techwizrd.github.io/truesight/privacy.html") }) {
+                Text(stringResource(R.string.view_policy_online))
+            }
+        }
     }
 }

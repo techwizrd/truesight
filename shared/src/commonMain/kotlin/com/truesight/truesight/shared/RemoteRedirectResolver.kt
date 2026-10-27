@@ -33,7 +33,7 @@ object RemoteRedirectResolver {
         bodyFetcher: BodyFetcher,
         logger: (level: LogLevel, message: String, error: Throwable?) -> Unit = { _, _, _ -> }
     ): FollowResult {
-        if (!shouldFollow(url, policy)) {
+        if (!policy.remoteResolutionEnabled || !isSafeRemoteUrl(url) || !shouldFollow(url, policy)) {
             logger(LogLevel.DEBUG, "Skipping remote follow for url=$url", null)
             return FollowResult(resolvedUrl = url, redirectCount = 0)
         }
@@ -56,6 +56,16 @@ object RemoteRedirectResolver {
         val redirectCount: Int
     )
 
+    private fun isSafeRemoteUrl(url: String): Boolean {
+        val parts = UrlPartsParser.parse(url) ?: return false
+        return parts.scheme == "https" &&
+            '@' !in parts.authority &&
+            !parts.host.contains(':') &&
+            parts.host != "localhost" &&
+            !parts.host.endsWith(".localhost") &&
+            parts.host.any { it.isLetter() }
+    }
+
     private fun shouldFollow(url: String, policy: CleanerPolicy): Boolean {
         val host = UrlPartsParser.parse(url)?.host ?: return false
         if (!policy.isRedirectEnabledForHost(host)) {
@@ -75,10 +85,14 @@ object RemoteRedirectResolver {
     ): RedirectChainResult {
         var current = url
         var redirectCount = 0
+        // The supported-host check applies only to entry; intermediate hosts may include ad services.
         repeat(5) { hop ->
             val location = networkClient.fetchRedirectLocation(current)
                 ?: return RedirectChainResult(resolvedUrl = current, redirectCount = redirectCount)
             val next = resolveLocation(current, location)
+            if (!isSafeRemoteUrl(next)) {
+                return RedirectChainResult(resolvedUrl = current, redirectCount = redirectCount)
+            }
             if (next == current) {
                 logger(LogLevel.DEBUG, "Hop ${hop + 1}: redirect target same as current, stopping at=$current", null)
                 return RedirectChainResult(resolvedUrl = current, redirectCount = redirectCount)
@@ -92,6 +106,7 @@ object RemoteRedirectResolver {
     }
 
     private fun resolveLocation(baseUrl: String, location: String): String {
+        if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(location)) return location
         val absolute = UrlPartsParser.parse(location)
         if (absolute != null) {
             return location
@@ -184,7 +199,7 @@ object RemoteRedirectResolver {
 
         val destination = postData.destinationUrl
 
-        if (destination != null && (destination.startsWith("http://") || destination.startsWith("https://"))) {
+        if (destination != null && (isSafeRemoteUrl(destination))) {
             if (!isExternalRedditDestination(destination)) {
                 logger(LogLevel.DEBUG, "Reddit destination is internal, keeping permalink", null)
                 return null

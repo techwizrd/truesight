@@ -1,0 +1,19 @@
+Share the link, leave the tracking behind.
+
+Truesight removes common tracking parameters and unwraps known redirect links. Paste text or share a link from another app, then copy, share, or open the cleaned result.
+
+Control over link cleaning
+• Cleans tracking parameters locally; online resolution can be disabled.
+• No accounts, advertising, analytics, or persistent link history.
+• Shows the original and cleaned link before you choose an action.
+• Keeps access tokens, seller selections, and recognized signed links intact.
+
+Make it yours
+Choose which tracking vendors and supported domains to clean. Online resolution for Google, Reddit, and Amazon short links is enabled for new installations; existing preferences are preserved. When enabled, short-link services, intermediate domains (including advertising domains), and final destinations receive the requested URL and your IP address. You can switch it off at any time.
+
+Designed for quick sharing
+Use Truesight directly from Android’s share sheet. Clean one link from shared text and keep moving.
+
+Truesight reduces common URL tracking; it does not provide anonymity or guarantee removal of every tracking mechanism. Online services can be unavailable. Some links may need their original parameters, so the original link stays visible for comparison.
+
+Free and open source under Apache License 2.0.

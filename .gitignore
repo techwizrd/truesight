@@ -36,3 +36,18 @@ Pods/
 
 # Kotlin Multiplatform Apple outputs
 shared/build/XCFrameworks/
+
+# Distribution signing material is never committed
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+.env
+.env.*
+
+# Local release-tool bytecode
+__pycache__/
+
+# Verified local distribution artifacts
+/dist/

@@ -8,6 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.platform.testTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.truesight.truesight.ui.theme.TruesightTheme
@@ -40,6 +43,8 @@ class SettingsToggleRowTest {
 
         composeRule.onNodeWithTag("settings_toggle_row").performClick()
         composeRule.runOnIdle { assertTrue(checked) }
+        composeRule.onAllNodes(isToggleable()).assertCountEquals(1)
+        composeRule.onNodeWithTag("settings_toggle_row").assertIsOn()
 
         composeRule.onNodeWithTag("settings_toggle_row").performClick()
         composeRule.runOnIdle { assertFalse(checked) }

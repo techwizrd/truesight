@@ -1,6 +1,9 @@
 package com.truesight.truesight
 
 import android.content.ActivityNotFoundException
+import android.content.ClipDescription
+import android.os.Build
+import android.os.PersistableBundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -23,8 +26,16 @@ internal fun extractSharedText(intent: Intent?): String? {
 
 internal fun copyCleanedUrl(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("cleaned_url", text))
-    Toast.makeText(context, context.getString(R.string.copied_to_clipboard), Toast.LENGTH_SHORT).show()
+    val clip = ClipData.newPlainText("cleaned_url", text)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    clipboard.setPrimaryClip(clip)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, context.getString(R.string.copied_to_clipboard), Toast.LENGTH_SHORT).show()
+    }
 }
 
 internal fun shareCleanedUrl(context: Context, url: String, launchAsNewTask: Boolean = false) {
@@ -42,6 +53,14 @@ internal fun shareCleanedUrl(context: Context, url: String, launchAsNewTask: Boo
 }
 
 internal fun openCleanedUrl(context: Context, url: String, launchAsNewTask: Boolean = false) {
+    val parsed = url.toUri()
+    if (parsed.scheme?.lowercase() !in setOf("http", "https") ||
+        parsed.host.isNullOrBlank() ||
+        parsed.userInfo != null
+    ) {
+        Toast.makeText(context, context.getString(R.string.unable_to_open_link), Toast.LENGTH_SHORT).show()
+        return
+    }
     try {
         val viewIntent = Intent(Intent.ACTION_VIEW, url.toUri())
         if (launchAsNewTask) {
@@ -49,6 +68,8 @@ internal fun openCleanedUrl(context: Context, url: String, launchAsNewTask: Bool
         }
         context.startActivity(viewIntent)
     } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, context.getString(R.string.unable_to_open_link), Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
         Toast.makeText(context, context.getString(R.string.unable_to_open_link), Toast.LENGTH_SHORT).show()
     }
 }

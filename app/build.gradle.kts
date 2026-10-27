@@ -1,4 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
 
 plugins {
     alias(libs.plugins.android.application)
@@ -30,14 +34,25 @@ android {
         applicationId = "org.sarkhel.truesight"
         minSdk = 23
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val releaseStore = providers.environmentVariable("TRUESIGHT_KEYSTORE").orNull
+    if (releaseStore != null) {
+        signingConfigs.create("distribution") {
+            storeFile = rootProject.file(releaseStore)
+            storePassword = providers.environmentVariable("TRUESIGHT_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("TRUESIGHT_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("TRUESIGHT_KEY_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseStore != null) signingConfig = signingConfigs.getByName("distribution")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -64,6 +79,7 @@ kotlin {
 dependencies {
 
     implementation(project(":shared"))
+    implementation(libs.okhttp)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -82,4 +98,34 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// Build-time inventory only; no runtime licensing SDK or network access is added.
+tasks.register("writeRuntimeDependencyInventory") {
+    val destination = layout.buildDirectory.file("reports/runtime-dependencies.txt")
+    outputs.file(destination)
+    outputs.dir(layout.buildDirectory.dir("reports/dependency-poms"))
+    inputs.files(rootProject.file("gradle/libs.versions.toml"), project.file("build.gradle.kts"), rootProject.file("shared/build.gradle.kts"))
+    doLast {
+        val coordinates = configurations.getByName("releaseRuntimeClasspath")
+            .incoming.resolutionResult.allComponents.mapNotNull { it.moduleVersion }
+            .filter { it.group != rootProject.name }
+            .map { "${it.group}:${it.name}:${it.version}" }
+            .sorted()
+        val components = configurations.getByName("releaseRuntimeClasspath")
+            .incoming.resolutionResult.allComponents.map { it.id }.filterIsInstance<ModuleComponentIdentifier>()
+        val poms = dependencies.createArtifactResolutionQuery().forComponents(components)
+            .withArtifacts(MavenModule::class.java, MavenPomArtifact::class.java).execute()
+        val pomDirectory = layout.buildDirectory.dir("reports/dependency-poms").get().asFile
+        pomDirectory.mkdirs()
+        poms.resolvedComponents.forEach { component ->
+            component.getArtifacts(MavenPomArtifact::class.java).filterIsInstance<ResolvedArtifactResult>().forEach {
+                it.file.copyTo(pomDirectory.resolve(component.id.displayName.replace(':', '_') + ".pom"), overwrite = true)
+            }
+        }
+        destination.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(coordinates.joinToString("\n", postfix = "\n"))
+        }
+    }
 }

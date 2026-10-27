@@ -1,0 +1,24 @@
+Truesight Privacy Policy
+Last updated: October 25, 2026
+
+Truesight (org.sarkhel.truesight) cleans links you choose to paste or share. The Android app is developed by Kunal K. Sarkhel.
+
+Local cleaning
+Tracking parameters are cleaned on your device. Online resolution is enabled for new installations and can be disabled in Settings. Existing saved online-resolution preferences are preserved. Truesight does not run analytics, advertisements, crash-reporting services, or a developer-operated link-processing server. It does not require an account. Cleaning cannot make a destination website anonymous or guarantee that a link contains no tracking.
+
+Optional online resolution
+“Resolve links and detect site software online” is enabled for new installations. When enabled, Truesight may contact Google, Reddit, or Amazon short-link services, then follow redirects through intermediate domains, including advertising domains, to the final destination. On Android, Truesight may also request a destination’s origin homepage when identifying site software could enable a known tracking-removal rule. Homepage requests omit the shared link’s path, query, and fragment, execute no scripts, and load no page assets. The destination receives your IP address and a basic application user agent. Short-link services, intermediate domains, and final destinations receive your IP address, the requested URL path and query, and a basic application user agent. Tracking parameters recognized locally are removed before a request where possible. Other sensitive information can remain in a link. Service operators may retain request logs under their own policies; Truesight cannot control their retention.
+
+Requests use HTTPS, do not use browser cookies or accounts, and start redirect resolution only for supported short-link services, following up to five redirect hops across domains. Site-software detection follows at most one same-origin homepage redirect. Unsafe destinations are blocked. When a device HTTP proxy is configured, online resolution falls back to local cleaning rather than bypassing your proxy. VPN routing still applies. Resolution may fail or time out; local cleaning remains available. Turn off online resolution in Settings to stop future resolution requests and cancel active requests.
+
+Copying, sharing, and opening
+Truesight reads the text you explicitly paste or share with it. It does not monitor your clipboard in the background. Copy places the cleaned link on the system clipboard, where Android and other permitted apps may access it. Share passes the link to the app you select. Open sends the link to an app that handles it, which may contact the destination and apply its own privacy practices.
+
+Storage and retention
+Cleaner preferences are stored locally until changed, app storage is cleared, or the app is uninstalled. Successful resolution results are reused from a process-memory cache for up to ten minutes, with a maximum of 128 entries. Android also caches successful homepage classifications (including unknown software) by origin for up to ten minutes in a separate process-memory cache of at most 128 entries. Homepage HTML is not retained after classification; offline mode does not use these classifications. Cache entries include URLs and can remain in memory until evicted, preferences change, or the process ends. Links displayed in the app also remain in process memory while the screen state is retained. Cancelled or failed resolution results are not cached. Truesight does not keep a persistent link history and does not log link contents or network exception messages.
+
+Android backup
+Cloud backup of Truesight app data is disabled. Android or device manufacturers may provide device-transfer behavior outside the app’s control. Do not rely on the app to erase a link copied to the system clipboard or shared with another app.
+
+Contact and changes
+The policy is published at https://techwizrd.github.io/truesight/privacy.html. Support and privacy questions can be raised at https://github.com/techwizrd/truesight/issues. Do not include private URLs in public issue reports. A public support email will be added before store publication. Changes to data handling will be reflected in this policy and the store disclosures.

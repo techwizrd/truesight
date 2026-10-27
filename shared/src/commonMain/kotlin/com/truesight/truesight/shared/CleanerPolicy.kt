@@ -24,7 +24,7 @@ data class CleanerPolicy(
     val instagramStripEnabled: Boolean = true,
     val ampCacheRedirectEnabled: Boolean = true,
     val ampCacheStripEnabled: Boolean = true,
-    val twitterToNitterEnabled: Boolean = false,
+    val remoteResolutionEnabled: Boolean = false,
     val adTracking: AdTrackingPolicy = AdTrackingPolicy(),
     val utmTrackingStripEnabled: Boolean = true
 ) {

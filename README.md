@@ -5,7 +5,8 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?logo=kotlin)](https://kotlinlang.org/docs/multiplatform.html)
 [![Android](https://img.shields.io/badge/Android-Jetpack%20Compose-3DDC84?logo=android)](https://developer.android.com/jetpack/compose)
 
-Privacy-focused link cleaner for Android and iOS, powered by a Kotlin Multiplatform shared core.
+Privacy-focused Android link cleaner, powered by a Kotlin Multiplatform shared core.
+The iOS directory contains integration adapters; an installable iOS app is not yet available.
 
 Truesight takes messy shared links, unwraps redirect layers, strips tracking parameters, and gives fast actions to copy/share/open the clean URL.
 
@@ -34,16 +35,27 @@ https://example.com/article?id=42
 
 - Extracts the first URL from pasted/shared text.
 - Unwraps common redirect wrappers (Google, Reddit, Facebook, Amazon, AMP cache variants).
-- Follows selected remote redirects (`share.google.com`, Reddit, `amzn.to`, `a.co`) before sanitization.
+- Online resolution is enabled for new installations and can be disabled in Settings. It resolves supported short links (`share.google.com`, `share.google`, Reddit, `amzn.to`, `a.co`) through intermediate domains, including advertising domains, before sanitization. Android can also identify site software from destination homepages when a known cleanup rule needs it.
 - Removes tracking query params (`utm_*`, click IDs, ad campaign params, host-specific trackers).
 - Reddit-aware behavior:
   - resolves short/share links to canonical comment permalinks
   - preserves Reddit permalinks for self/internal media posts
   - resolves to destination URLs only for external link posts
 - Domain-aware stripping for Amazon, Instagram, Medium, Reddit, Zillow, Redfin, and more.
-- Optional Twitter/X to Nitter rewrite.
+- Local-only cleaning remains available by turning off online resolution in Settings.
 - Android share-overlay for one-step cleaning from other apps.
 - Per-domain and per-vendor policy controls in Settings.
+
+## Share a link to Truesight
+
+From another app, share the link and choose **Truesight** in Android's app picker.
+Truesight shows the cleaned URL with **Share**, **Copy**, and **Open** actions.
+
+Some apps first show their own sharing menu. In X, choose **Share Post via…**
+to open Android's picker. On Samsung devices, open **More** if the initial row
+only shows suggested apps. Truesight does not need access to your X account.
+
+See [X's sharing instructions](https://help.x.com/en/using-x/share-a-post).
 
 ## New Here? Start in 2 Minutes
 
@@ -100,12 +112,10 @@ sdk.dir=/absolute/path/to/Android/Sdk
 
 Contributions are welcome and appreciated.
 
-### Good first contributions
+### Roadmap
 
-- add/expand cleaner test cases for real-world URL patterns
-- improve settings UX copy and help text
-- improve iOS integration ergonomics and docs
-- performance and battery optimizations in redirect handling
+See the [project roadmap](ROADMAP.md) for release priorities and ongoing
+contribution areas.
 
 ### How to contribute
 
@@ -122,11 +132,48 @@ Contributions are welcome and appreciated.
 ## Helpful Links
 
 - [iOS integration guide](iosApp/README.md)
+- [Project roadmap](ROADMAP.md)
 - [CI workflow](.github/workflows/ci.yml)
 - [F-Droid metadata](fdroid/org.sarkhel.truesight.yml)
 - [F-Droid submission notes](fdroid/README.md)
 - [Kotlin Multiplatform docs](https://kotlinlang.org/docs/multiplatform.html)
 - [Android Emulator setup](https://developer.android.com/studio/run/emulator)
+
+## Release checks
+
+```bash
+python3 scripts/check_release.py
+./gradlew lintAll testDebugUnitTest :shared:test :app:assembleRelease :app:bundleRelease :app:writeRuntimeDependencyInventory
+python3 scripts/refresh_notices.py --check
+python3 scripts/verify_artifacts.py --unsigned
+./gradlew :app:connectedDebugAndroidTest
+```
+
+When dependencies change, regenerate the runtime inventory and notices, review
+upstream license changes, and update Gradle verification metadata deliberately.
+The checksum bootstrap records artifacts from configured repositories; review new
+checksums against upstream releases before accepting updates.
+
+For local signing and cross-store compatibility, follow [F-Droid release notes](fdroid/README.md).
+Passwords and keys must stay outside Git. `bash scripts/sign_release.sh` prompts
+privately in your terminal and does not publish anything.
+
+## Privacy and release status
+
+Tracking cleanup runs locally. Online resolution is enabled for new installations;
+existing preferences are preserved. It sends the requested URL and your IP address
+to supported short-link services, intermediate domains (including advertising domains),
+and final destinations, without browser cookies or accounts. You can disable it in Settings. On Android,
+known parameter patterns can also trigger a destination-homepage request to identify
+site software. These requests omit the shared path and query. Compiled profiles
+combine global/ad-network rules with Shopify discovery cleanup and Substack
+article referral cleanup; identifying WordPress does not authorize deleting its
+routing or plugin parameters. Homepage classifications are cached only in memory
+and are not used offline. iOS uses shared local rules without homepage fetching.
+Read the [privacy policy](https://techwizrd.github.io/truesight/privacy.html).
+
+Android 0.1.1 is in release preparation. See [ROADMAP.md](ROADMAP.md) for
+verified changes and remaining store, signing, and device-testing gates.
 
 ## License
 

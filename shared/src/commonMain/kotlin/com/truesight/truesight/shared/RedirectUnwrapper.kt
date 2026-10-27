@@ -3,22 +3,11 @@ package com.truesight.truesight.shared
 object RedirectUnwrapper {
     private const val maxDepth = 5
 
-    private val commonWrappedParamKeys = listOf(
-        "url",
-        "u",
-        "q",
-        "link",
-        "target",
-        "dest",
-        "destination",
-        "redirect"
-    )
-
     private val redirectRules: List<RedirectRule> = listOf(
         AmpRule,
         ParamRule(
             matches = { host, path ->
-                (host.startsWith("www.google.") || host.startsWith("google.")) && path == "/url"
+                DomainMatchers.isGoogleSearchHost(host) && path == "/url"
             },
             keys = listOf("q", "url", "u")
         ),
@@ -39,12 +28,6 @@ object RedirectUnwrapper {
         ParamRule(
             matches = { host, path -> DomainMatchers.isAmazonHost(host) && path.contains("slredirect") },
             keys = listOf("url", "u", "redirecturl")
-        ),
-        ParamRule(
-            matches = { _, path ->
-                path.startsWith("/url") || path.startsWith("/redirect") || path.startsWith("/out")
-            },
-            keys = commonWrappedParamKeys
         )
     )
 
@@ -98,7 +81,7 @@ object RedirectUnwrapper {
             val host = parts.host
             val path = parts.path
 
-            if ((host.startsWith("www.google.") || host.startsWith("google.")) && path.startsWith("/amp/s/")) {
+            if (DomainMatchers.isGoogleSearchHost(host) && path.startsWith("/amp/s/")) {
                 val target = decodeAmpTarget(path.removePrefix("/amp/s/"))
                 if (target.isNotBlank()) {
                     return "https://$target"

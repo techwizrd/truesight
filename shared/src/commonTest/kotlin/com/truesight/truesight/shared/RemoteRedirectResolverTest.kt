@@ -5,6 +5,105 @@ import kotlin.test.assertEquals
 
 class RemoteRedirectResolverTest {
     @Test
+    fun followsGoogleShareAcrossAdAndIntermediateDomains() {
+        for (host in listOf("share.google.com", "share.google")) {
+            val start = "https://$host/start"
+            val ad = "https://ads.example/redirect/start"
+            val relative = "https://ads.example/landing?id=9"
+            val destination = "https://publisher.example/article?utm_source=ad"
+            val redirects = mapOf(start to ad, ad to "../landing?id=9", relative to destination)
+            val requested = mutableListOf<String>()
+            val result = RemoteRedirectResolver.followWithResult(
+                start,
+                CleanerPolicy(remoteResolutionEnabled = true),
+                RemoteRedirectResolver.RedirectNetworkClient {
+                    requested += it
+                    redirects[it]
+                },
+                RemoteRedirectResolver.BodyFetcher { error("Unexpected body request") }
+            )
+            assertEquals(destination, result.resolvedUrl)
+            assertEquals(3, result.redirectCount)
+            assertEquals(listOf(start, ad, relative, destination), requested)
+        }
+    }
+
+    @Test
+    fun keepsFiveHopLimitAcrossExternalDomains() {
+        val requested = mutableListOf<String>()
+        val result = RemoteRedirectResolver.followWithResult(
+            "https://share.google.com/start",
+            CleanerPolicy(remoteResolutionEnabled = true),
+            RemoteRedirectResolver.RedirectNetworkClient {
+                requested += it
+                "https://hop${requested.size}.example/next"
+            },
+            RemoteRedirectResolver.BodyFetcher { error("Unexpected body request") }
+        )
+        assertEquals("https://hop5.example/next", result.resolvedUrl)
+        assertEquals(5, result.redirectCount)
+        assertEquals(5, requested.size)
+    }
+
+    @Test
+    fun stopsAtExternalSelfRedirect() {
+        val start = "https://share.google/start"
+        val destination = "https://ads.example/loop"
+        val requested = mutableListOf<String>()
+        val result = RemoteRedirectResolver.followWithResult(
+            start,
+            CleanerPolicy(remoteResolutionEnabled = true),
+            RemoteRedirectResolver.RedirectNetworkClient {
+                requested += it
+                destination
+            },
+            RemoteRedirectResolver.BodyFetcher { error("Unexpected body request") }
+        )
+        assertEquals(destination, result.resolvedUrl)
+        assertEquals(1, result.redirectCount)
+        assertEquals(listOf(start, destination), requested)
+    }
+
+    @Test
+    fun unsupportedSourcesAndDisabledResolutionNeverStartNetworkRequests() {
+        for ((url, policy) in listOf(
+            "https://ads.example/start" to CleanerPolicy(remoteResolutionEnabled = true),
+            "https://share.google/start" to CleanerPolicy(remoteResolutionEnabled = false),
+            "https://share.google/start" to CleanerPolicy(remoteResolutionEnabled = true, googleShareRedirectEnabled = false)
+        )) {
+            val result = RemoteRedirectResolver.followWithResult(
+                url,
+                policy,
+                RemoteRedirectResolver.RedirectNetworkClient { error("Unexpected network request") },
+                RemoteRedirectResolver.BodyFetcher { error("Unexpected body request") }
+            )
+            assertEquals(url, result.resolvedUrl)
+            assertEquals(0, result.redirectCount)
+        }
+    }
+
+    @Test
+    fun blocksUnsafeRedirectAfterExternalIntermediate() {
+        val start = "https://share.google/start"
+        val ad = "https://ads.example/click"
+        for (unsafe in listOf("http://example.com", "https://127.0.0.1", "https://[::1]", "https://user:pass@example.com", "file:///secret")) {
+            val requested = mutableListOf<String>()
+            val result = RemoteRedirectResolver.followWithResult(
+                start,
+                CleanerPolicy(remoteResolutionEnabled = true),
+                RemoteRedirectResolver.RedirectNetworkClient {
+                    requested += it
+                    if (it == start) ad else unsafe
+                },
+                RemoteRedirectResolver.BodyFetcher { error("Unexpected body request") }
+            )
+            assertEquals(ad, result.resolvedUrl)
+            assertEquals(1, result.redirectCount)
+            assertEquals(listOf(start, ad), requested)
+        }
+    }
+
+    @Test
     fun followsShortLinkRedirectChain() {
         val redirects = mapOf(
             "https://amzn.to/abc123" to "https://a.co/xyz456",
@@ -13,7 +112,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = "https://amzn.to/abc123",
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { redirects[it] },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { null }
         )
@@ -41,7 +140,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = "https://www.reddit.com/r/test/comments/abc123/some-post/",
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { null },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
@@ -74,7 +173,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = permalink,
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { null },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
@@ -110,7 +209,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = "https://www.reddit.com/r/test/comments/abc123/some-post/",
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { null },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
@@ -145,7 +244,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = shareUrl,
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { redirects[it] },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
@@ -161,7 +260,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = "https://amzn.to/r/start",
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { redirects[it] },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { null }
         )
@@ -177,7 +276,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = "https://amzn.to/r/start?old=1",
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { redirects[it] },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { null }
         )
@@ -193,7 +292,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = "https://amzn.to/r/start?id=9",
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { redirects[it] },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { null }
         )
@@ -224,7 +323,7 @@ class RemoteRedirectResolverTest {
 
         val resolved = RemoteRedirectResolver.followIfNeeded(
             url = permalink,
-            policy = CleanerPolicy(),
+            policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { null },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )

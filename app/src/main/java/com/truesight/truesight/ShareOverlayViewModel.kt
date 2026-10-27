@@ -17,7 +17,8 @@ internal data class ShareOverlayUiState(
     val cleanedUrl: String? = null,
     val paramsRemoved: Int = 0,
     val redirectsFollowed: Int = 0,
-    val hasUrlInInput: Boolean? = null
+    val hasUrlInInput: Boolean? = null,
+    val resolutionUnavailable: Boolean = false
 )
 
 internal class ShareOverlayViewModel(
@@ -55,7 +56,8 @@ internal class ShareOverlayViewModel(
                 uiState = uiState.copy(
                     cleanedUrl = cleanResult.cleanedUrl,
                     paramsRemoved = cleanResult.paramsRemoved,
-                    redirectsFollowed = cleanResult.redirectsFollowed
+                    redirectsFollowed = cleanResult.redirectsFollowed,
+                    resolutionUnavailable = cleanResult.resolutionUnavailable
                 )
             }
         }
@@ -79,6 +81,8 @@ internal class ShareOverlayViewModel(
     }
 
     fun dismissSheet() {
+        requestTracker.nextRequestId()
+        resolveJob?.cancel()
         uiState = uiState.copy(isSheetOpen = false)
     }
 }

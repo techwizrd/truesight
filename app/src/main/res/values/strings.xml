@@ -2,10 +2,10 @@
     <string name="app_name">Truesight</string>
     <string name="paste_hint">Paste a link or text with a link</string>
     <string name="clean_link">Clean Link</string>
-    <string name="cleaned_summary_template">Removed %1$s and %2$s</string>
+    <string name="cleaned_summary_template">Removed %1$s · Followed %2$s</string>
     <plurals name="params_removed_count">
-        <item quantity="one">%d param</item>
-        <item quantity="other">%d params</item>
+        <item quantity="one">%d parameter</item>
+        <item quantity="other">%d parameters</item>
     </plurals>
     <plurals name="redirects_followed_count">
         <item quantity="one">%d redirect</item>
@@ -38,7 +38,9 @@
     <string name="setting_follow_redirects">Follow redirects</string>
     <string name="setting_strip_parameters">Strip parameters</string>
     <string name="setting_remove_amazon_affiliate_tag">Remove Amazon affiliate tag</string>
-    <string name="setting_twitter_to_nitter">Rewrite Twitter/X to Nitter</string>
+    <string name="setting_remote_resolution">Resolve links and detect site software online</string>
+    <string name="setting_remote_resolution_hint">On for new installations. When enabled, supported short-link services, intermediate domains (including advertising domains), and final destinations may receive the requested URL and your IP address. You can turn this off at any time. Truesight may also request a destination homepage to identify site software and remove known tracking parameters. No cookies or accounts are used.</string>
+    <string name="resolution_unavailable">Some online checks were unavailable. Your cleaned link is ready.</string>
     <string name="settings_general_tracking_title">General tracking</string>
     <string name="setting_strip_utm">Strip UTM parameters (utm_*)</string>
     <string name="setting_strip_utm_hint">Applies to links from all domains.</string>
@@ -62,4 +64,10 @@
     <string name="setting_strip_snapchat_ads">Strip Snapchat Ads parameters</string>
     <string name="cd_open_settings">Open settings</string>
     <string name="cd_back_to_cleaner">Back to cleaner</string>
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="view_policy_online">View policy online</string>
+    <string name="link_ready">Your link is ready</string>
+    <string name="removed_summary">Removed %1$s</string>
+    <string name="followed_summary">Followed %1$s</string>
+    <string name="open_source_notices">Open-source notices</string>
 </resources>
