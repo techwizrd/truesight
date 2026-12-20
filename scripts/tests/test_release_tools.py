@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -142,6 +143,13 @@ class DraftReleaseTest(unittest.TestCase):
 
 
 class TaggedSourceTest(unittest.TestCase):
+    def test_orchestration_tooling_can_bind_to_a_separate_source_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            scripts = Path(__file__).resolve().parents[1]
+            code = f"import sys; sys.path.insert(0, {str(scripts)!r}); from release_common import ROOT, TOOL_ROOT; print(ROOT); print(TOOL_ROOT)"
+            output = subprocess.check_output([sys.executable, '-c', code], env={**os.environ, 'TRUESIGHT_RELEASE_SOURCE': temp}, text=True).splitlines()
+            self.assertEqual(output, [str(Path(temp).resolve()), str(scripts.parent)])
+
     def test_tagged_operations_reject_uncommitted_source(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

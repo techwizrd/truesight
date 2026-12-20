@@ -283,3 +283,14 @@ only when ready to create the GitHub draft.
    signed app and asset provenance, and leave the release as a draft until the
    separate publication decision. A local signed build alone does not establish
    reproducibility in F-Droid's environment.
+
+## Tooling fixes after an immutable app tag
+
+The F-Droid workflow checks out the app at the requested tag and orchestration
+at the workflow commit in a separate ignored directory. Source identity,
+certificate checks, and APK comparison remain bound to the app tag; the report
+also records the orchestration commit and configuration hash. This lets us fix
+build infrastructure without moving a release tag or changing the signed APK.
+The official `gradlew-fdroid` launcher is pinned independently from fdroidserver,
+so its maintained Gradle transparency-log checks can support the source's pinned
+Gradle version. No checksum checks are disabled.

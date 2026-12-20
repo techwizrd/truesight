@@ -7,7 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[1]
+TOOL_ROOT = Path(__file__).resolve().parents[1]
+# F-Droid orchestration can evolve independently of an immutable app-source tag.
+ROOT = Path(os.environ.get('TRUESIGHT_RELEASE_SOURCE', TOOL_ROOT)).resolve()
 
 
 def identity(root=ROOT):

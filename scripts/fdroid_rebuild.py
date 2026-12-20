@@ -8,7 +8,7 @@ import shutil
 import subprocess
 
 from check_reproducibility import compare
-from release_common import ROOT, checked_tag, configuration, fingerprint, identity, sha256, verify_apk
+from release_common import ROOT, TOOL_ROOT, checked_tag, configuration, fingerprint, identity, sha256, verify_apk
 
 
 def clone_revision(url, commit, destination, sparse=False):
@@ -33,15 +33,17 @@ def main():
     args = parser.parse_args()
     commit = checked_tag(args.tag)
     verify_apk(args.signed_apk.resolve())
-    config = configuration()
+    config = configuration(TOOL_ROOT)
     if not re.fullmatch(r'registry\.gitlab\.com/fdroid/fdroidserver@sha256:[0-9a-f]{64}', config['fdroid_image']):
         raise ValueError('Expected a digest-pinned official F-Droid build image')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     tools = output / 'fdroidserver'
     data = output / 'fdroiddata'
+    launcher = output / 'gradlew-fdroid'
     clone_revision('https://gitlab.com/fdroid/fdroidserver.git', config['fdroidserver_commit'], tools)
     clone_revision('https://gitlab.com/fdroid/fdroiddata.git', config['fdroiddata_commit'], data, sparse=True)
+    clone_revision('https://gitlab.com/fdroid/gradlew-fdroid.git', config['gradlew_fdroid_commit'], launcher)
     app = identity()
     metadata = ROOT / f'fdroid/{app["application_id"]}.yml'
     recipe = metadata.read_text()
@@ -57,6 +59,8 @@ def main():
     (data / 'metadata').mkdir(exist_ok=True)
     (data / f'metadata/{app["application_id"]}.yml').write_text(recipe)
     shutil.copy2(tools / 'buildserver/config.buildserver.yml', data / 'config.yml')
+    with (data / 'config.yml').open('a') as config_file:
+        config_file.write('\ngradle: /home/vagrant/gradlew-fdroid/gradlew-fdroid\n')
     # The image builds under its normal unprivileged account. No signing secrets,
     # GitHub credentials, Docker socket, or host source checkout are mounted.
     for path in [data, *data.rglob('*')]:
@@ -65,6 +69,7 @@ def main():
     command = [
         'docker', 'run', '--rm', '--user', 'vagrant', '--entrypoint', '/bin/bash',
         '--volume', f'{data}:/build:rw', '--volume', f'{tools}:/home/vagrant/fdroidserver:ro',
+        '--volume', f'{launcher}:/home/vagrant/gradlew-fdroid:ro',
         '--env', f'TRUESIGHT_APP={app["application_id"]}:{app["version_code"]}',
         '--env', f'TRUESIGHT_BUILD_TOOLS={config["build_tools"]}',
         config['fdroid_image'], '-lc',
@@ -85,7 +90,9 @@ def main():
     if actual != commit:
         raise ValueError('F-Droid rebuilt a different source commit')
     report = compare(args.signed_apk, rebuilt, signed=True)
-    report.update(config, source_commit=commit, upstream_recipe_sha256=sha256(metadata),
+    report.update(config, source_commit=commit,
+                  orchestration_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=TOOL_ROOT, text=True).strip(),
+                  orchestration_config_sha256=sha256(TOOL_ROOT / 'config/release/reproducibility.json'), upstream_recipe_sha256=sha256(metadata),
                   build_recipe_sha256=sha256(data / f'metadata/{app["application_id"]}.yml'),
                   reference_transport='Binaries omitted for authenticated draft; APK compared separately')
     (output / 'fdroid-reproducibility.json').write_text(json.dumps(report, indent=2) + '\n')

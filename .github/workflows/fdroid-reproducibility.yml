@@ -40,6 +40,12 @@ jobs:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check out workflow-version tooling separately from tagged app source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          path: dist/fdroid-tools
+          persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -61,7 +67,8 @@ jobs:
       - name: Rebuild using the F-Droid recipe and verify the upstream signature
         env:
           RELEASE_TAG: ${{ inputs.tag }}
-        run: python3 scripts/fdroid_rebuild.py --tag "$RELEASE_TAG" --signed-apk dist/reference/app-release.apk --output dist/fdroid
+          TRUESIGHT_RELEASE_SOURCE: ${{ github.workspace }}
+        run: python3 dist/fdroid-tools/scripts/fdroid_rebuild.py --tag "$RELEASE_TAG" --signed-apk dist/reference/app-release.apk --output dist/fdroid
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
