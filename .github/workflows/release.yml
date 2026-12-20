@@ -104,7 +104,14 @@ jobs:
           set -euo pipefail
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$TRUESIGHT_KEYSTORE"
-          ./gradlew --no-daemon --no-build-cache --no-configuration-cache :app:assembleRelease :app:bundleRelease
+          ./gradlew --no-daemon --no-build-cache --no-configuration-cache :app:bundleRelease
+          mkdir -p app/build/outputs/apk/release
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$TRUESIGHT_KEYSTORE" --ks-key-alias "$TRUESIGHT_KEY_ALIAS" \
+            --ks-pass env:TRUESIGHT_STORE_PASSWORD --key-pass env:TRUESIGHT_KEY_PASSWORD \
+            --alignment-preserved true --v4-signing-enabled false \
+            --out app/build/outputs/apk/release/app-release.apk \
+            dist/reference/unsigned-a/app-release-unsigned.apk
       - name: Verify artifacts and signed-to-unsigned reproducibility
         env:
           RELEASE_TAG: ${{ inputs.tag }}
