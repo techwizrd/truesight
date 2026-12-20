@@ -111,9 +111,9 @@ class LinkResultExtrasTest {
                 launched += intent
             }
         }
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val report = "Reviewed report: https://example.com/?x=" + "a".repeat(5000)
         composeRule.runOnUiThread {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val originalClip = clipboard.primaryClip
             try {
                 assertTrue(openLinkReport(context, prepareIssueDraft(report), report))

@@ -56,8 +56,13 @@ class LinkResultLayoutTest {
         share.assertIsDisplayed()
         copy.assertIsDisplayed()
         open.assertIsDisplayed()
-        assertTrue(copy.fetchSemanticsNode().boundsInRoot.top > share.fetchSemanticsNode().boundsInRoot.top)
-        assertTrue(open.fetchSemanticsNode().boundsInRoot.top > copy.fetchSemanticsNode().boundsInRoot.top)
+        val shareBounds = share.fetchSemanticsNode().boundsInRoot
+        val copyBounds = copy.fetchSemanticsNode().boundsInRoot
+        val openBounds = open.fetchSemanticsNode().boundsInRoot
+        // Font metrics differ across Android versions; two columns are valid too.
+        assertTrue(openBounds.top > shareBounds.top)
+        assertTrue(copyBounds.top >= shareBounds.bottom || copyBounds.left >= shareBounds.right)
+        assertTrue(openBounds.top >= copyBounds.bottom || openBounds.left >= copyBounds.right)
         copy.performClick()
         composeRule.runOnIdle { assertEquals(1, copied) }
     }

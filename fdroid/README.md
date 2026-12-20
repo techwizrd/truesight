@@ -66,9 +66,11 @@ Do not submit the current recipe for ordinary independent F-Droid signing.
 
    Run it yourself in a terminal after `gh auth login`. It defaults to the
    existing `~/Dropbox/PGP/release-keystore.jks` and `truesight-release` alias,
-   checks the public certificate and private-key password before any upload,
-   then asks you to type the destination repository/environment. Secrets go to
-   GitHub through `gh` stdin; the helper never starts or publishes a release.
+   checks the public certificate and private-key password, then creates an
+   encrypted backup in `~/Dropbox/Truesight Signing Backups`. It prompts twice
+   for a separate backup passphrase and decrypt-checks the saved file before
+   asking you to confirm a GitHub upload. Secrets go to GitHub through `gh`
+   stdin; the helper never starts or publishes a release.
    Rerunning replaces only the four named signing secrets and the public
    fingerprint variable. If an upload fails midway, rerun to complete setup.
 
@@ -177,3 +179,107 @@ updating the build environment. Do not substitute a mutable image tag.
 Sources: [F-Droid reproducible builds](https://f-droid.org/docs/Reproducible_Builds/),
 [Play app signing](https://support.google.com/googleplay/android-developer/answer/9842756),
 [Data Safety](https://support.google.com/googleplay/android-developer/answer/10787469).
+
+
+## Local signing backup and recovery
+
+Install GnuPG (`gpg` and `gpgconf`) and a JDK providing `keytool`. The helper uses
+an isolated temporary GnuPG home, leaves your original keystore in place, and
+never writes a plaintext copy of it or passwords to disk. Backup filenames are
+unique; existing backups are not overwritten. The backup directory is private
+(mode 700), and each encrypted archive is mode 600. Backups inside the source
+repository or through a symlinked destination directory are rejected.
+
+To verify the key and create a backup without contacting GitHub:
+
+```bash
+python3 scripts/upload_signing_secrets.py --backup-only
+```
+
+The default location is `~/Dropbox/Truesight Signing Backups`. Choose a different
+private location with `--backup-dir /absolute/path/to/private-backups`. An existing
+destination must be owned by you with permissions 700; the helper does not change
+permissions on existing folders. When run without `--backup-only`, a verified
+backup is required before any signing-secret upload. Cancelling the upload keeps
+the completed backup.
+
+Each `.tar.gpg` archive contains the original keystore as `release-keystore.jks`,
+the alias/public certificate fingerprint/original location in `metadata.json`,
+and recovery notes. Keep the **backup passphrase, keystore password, and private-key
+password** in your password manager; passwords are deliberately excluded from
+the archive. The helper verifies the local encrypted file, not Dropbox's sync
+status. Confirm Dropbox has finished syncing and retain a separate offline copy
+of the encrypted archive for recovery if the Dropbox account becomes unavailable.
+
+To restore, substitute the exact backup filename printed by the helper:
+
+```bash
+umask 077
+restore_dir="$HOME/Truesight Signing Recovery"
+mkdir -m 700 "$restore_dir"
+gpg --output "$restore_dir/backup.tar" --decrypt "$HOME/Dropbox/Truesight Signing Backups/REPLACE-WITH-BACKUP-FILENAME.tar.gpg" &&
+  tar --no-same-owner --no-same-permissions -xf "$restore_dir/backup.tar" -C "$restore_dir"
+keytool -list -v -keystore "$restore_dir/release-keystore.jks" -alias truesight-release
+```
+
+Only extract after GnuPG exits successfully. The recovery directory must be new;
+use another name if it already exists. It contains the decrypted archive and recovered keystore,
+protected by local permissions, so keep it private and remove it when recovery
+is finished. Compare the displayed SHA-256 certificate fingerprint with
+`config/release/signing-certificate.sha256`. If you used a custom alias, use the
+alias in `metadata.json` for both `keytool` and `TRUESIGHT_KEY_ALIAS` when signing.
+
+## Cutting a manual release
+
+These commands prepare a draft with the same reproducibility checks as CI. They
+do not create or move tags and do not publish anything. Use a clean checkout of
+an existing, approved release tag; `v0.1.1` is the example below. The tagged source
+must include the release scripts. Install Java 21, Android platform 36/build tools
+35.0.0, and the Android SDK environment used by the project. Authenticate `gh`
+only when ready to create the GitHub draft.
+
+1. Validate and warm dependencies before the offline signing step:
+
+   ```bash
+   RELEASE_TAG=v0.1.1 python3 scripts/check_release.py --publish
+   ./gradlew lintAll testDebugUnitTest :shared:test :app:assembleRelease :app:bundleRelease
+   python3 -m venv /tmp/truesight-manual-release-tools
+   /tmp/truesight-manual-release-tools/bin/pip install --require-hashes -r config/release/reproducibility-requirements.txt
+   export PATH="/tmp/truesight-manual-release-tools/bin:$PATH"
+   ```
+
+2. Build two independent unsigned APKs and compare them. Use new build output
+   directories on reruns; do not reuse previous evidence:
+
+   ```bash
+   python3 scripts/rebuild_release.py --output dist/manual-v0.1.1/unsigned-a
+   python3 scripts/rebuild_release.py --output dist/manual-v0.1.1/unsigned-b
+   python3 scripts/check_reproducibility.py dist/manual-v0.1.1/unsigned-a/app-release-unsigned.apk dist/manual-v0.1.1/unsigned-b/app-release-unsigned.apk --build-manifests dist/manual-v0.1.1/unsigned-a/environment.json dist/manual-v0.1.1/unsigned-b/environment.json --report dist/releases/v0.1.1/reproducibility.json
+   cp dist/manual-v0.1.1/unsigned-a/environment.json dist/releases/v0.1.1/build-a.json
+   cp dist/manual-v0.1.1/unsigned-b/environment.json dist/releases/v0.1.1/build-b.json
+   ```
+
+3. Sign with your original verified keystore (or the restored copy). The script
+   prompts privately for keystore/key passwords and verifies the APK and AAB:
+
+   ```bash
+   TRUESIGHT_KEYSTORE="$HOME/Dropbox/PGP/release-keystore.jks" bash scripts/sign_release.sh
+   python3 scripts/check_reproducibility.py dist/releases/v0.1.1/app-release.apk dist/manual-v0.1.1/unsigned-a/app-release-unsigned.apk --signed --report dist/releases/v0.1.1/signed-reproducibility.json
+   (cd dist/releases/v0.1.1 && sha256sum -c SHA256SUMS)
+   ```
+
+   Use the copies under `dist/releases/v0.1.1/` for distribution; later unsigned
+   Gradle builds can replace files under `app/build/`. The backup encryption
+   passphrase is only needed when restoring; signing uses the keystore/key passwords.
+
+4. After all checks pass, create or update a **draft**. This command rejects
+   dirty source, moved tags, mismatched certificates, and published releases:
+
+   ```bash
+   python3 scripts/draft_release.py --tag v0.1.1 --artifacts dist/releases/v0.1.1
+   ```
+
+5. Run the F-Droid rebuild/signature-copy check described above, review the final
+   signed app and asset provenance, and leave the release as a draft until the
+   separate publication decision. A local signed build alone does not establish
+   reproducibility in F-Droid's environment.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload the existing signing identity from a local interactive terminal; never print secrets."""
+"""Verify, encrypt-backup, and optionally upload the existing signing identity from a local terminal."""
 import argparse
 import base64
 import getpass
@@ -13,6 +13,7 @@ import warnings
 import os
 
 from release_common import ROOT
+from signing_backup import create_verified_backup, default_backup_directory, require_gpg
 
 DEFAULT_REPO = 'techwizrd/truesight'
 MAX_SECRET_BYTES = 48 * 1024
@@ -89,32 +90,48 @@ def main():
     parser.add_argument('--environment', default='release')
     parser.add_argument('--keystore', type=Path, help='Existing keystore path; passwords are always prompted privately')
     parser.add_argument('--alias', default='truesight-release')
+    parser.add_argument('--backup-dir', type=Path, default=default_backup_directory(), help='Private directory for encrypted, verified backups (outside the repository)')
+    parser.add_argument('--backup-only', action='store_true', help='Verify and back up locally without accessing GitHub')
     args = parser.parse_args()
     if not sys.stdin.isatty():
         parser.error('Run this helper yourself in an interactive terminal; do not pipe passwords into it')
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repo) or not re.fullmatch(r'[A-Za-z0-9_.-]+', args.environment):
         parser.error('Expected a GitHub owner/repository and a simple environment name')
-    check_environment(args.repo, args.environment)
+    require_gpg()
+    if not args.backup_only:
+        check_environment(args.repo, args.environment)
     default = '~/Dropbox/PGP/release-keystore.jks'
     entered = args.keystore or input(f'Existing release keystore [{default}]: ').strip() or default
     keystore = Path(entered).expanduser().resolve(strict=True)
     if not keystore.is_file():
         raise ValueError('Expected a keystore file')
     expected = public_fingerprint()
-    print(f'Destination: https://github.com/{args.repo}/settings/environments')
-    print(f'Environment: {args.environment}; alias: {args.alias}')
+    print(f'Local keystore: {keystore}; alias: {args.alias}')
+    if not args.backup_only:
+        print(f'Destination: https://github.com/{args.repo}/settings/environments ({args.environment})')
     print(f'Expected public certificate SHA-256: {expected}')
     store_password = hidden_prompt('Keystore password (hidden): ')
     if not store_password:
         raise ValueError('A nonempty keystore password is required')
     key_password = hidden_prompt('Key password (hidden; Enter to reuse keystore password): ') or store_password
+    keystore_bytes = keystore.read_bytes()
     verify_credentials(keystore, args.alias, store_password, key_password, expected)
-    encoded = base64.b64encode(keystore.read_bytes())
+    if keystore.read_bytes() != keystore_bytes:
+        raise ValueError('The keystore changed during verification; rerun before backing up or uploading')
+    backup_passphrase = hidden_prompt('Backup encryption passphrase (save in your password manager): ')
+    if hidden_prompt('Confirm backup encryption passphrase: ') != backup_passphrase:
+        raise ValueError('Backup passphrases do not match; nothing was uploaded')
+    backup = create_verified_backup(keystore_bytes, keystore, args.alias, expected, backup_passphrase, args.backup_dir)
+    print(f'Encrypted backup saved and restore-verified: {backup}')
+    if args.backup_only:
+        print('Local signing identity verified and backed up. Nothing was uploaded or published.')
+        return
+    encoded = base64.b64encode(keystore_bytes)
     if len(encoded) > MAX_SECRET_BYTES:
         raise ValueError('Encoded keystore exceeds GitHub’s 48 KiB secret limit; nothing was uploaded')
     confirm = f'{args.repo}/{args.environment}'
     if input(f'Certificate and private-key access verified. Type {confirm} to upload: ').strip() != confirm:
-        print('Cancelled; nothing was uploaded.')
+        print('Upload cancelled; the verified encrypted backup has been retained.')
         return
     values = {
         'TRUESIGHT_STORE_PASSWORD': store_password.encode(),
@@ -130,7 +147,7 @@ if __name__ == '__main__':
     try:
         main()
     except subprocess.CalledProcessError:
-        sys.exit('GitHub setup/upload failed. Some secrets may have been updated; rerun after checking gh authentication. Secret values were not printed.')
+        sys.exit('GitHub setup/upload failed. Any completed verified backup is retained. If uploads started, rerun to complete them after checking gh authentication. Secret values were not printed.')
     except (ValueError, OSError) as error:
         sys.exit(f'Signing setup stopped: {error}')
     except getpass.GetPassWarning:

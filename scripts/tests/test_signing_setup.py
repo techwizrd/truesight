@@ -72,7 +72,7 @@ class SigningSetupTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             key = Path(temp) / 'key.jks'
             key.write_bytes(b'fixture')
-            with patch.object(sys, 'argv', ['upload_signing_secrets.py', '--keystore', str(key)]), patch.object(sys.stdin, 'isatty', return_value=True), patch.object(setup, 'check_environment'), patch.object(setup, 'public_fingerprint', return_value='0' * 64), patch.object(setup, 'hidden_prompt', return_value='test-password'), patch.object(setup, 'verify_credentials'), patch('builtins.input', return_value='cancel'), patch.object(setup, 'upload') as upload, contextlib.redirect_stdout(io.StringIO()):
+            with patch.object(sys, 'argv', ['upload_signing_secrets.py', '--keystore', str(key)]), patch.object(sys.stdin, 'isatty', return_value=True), patch.object(setup, 'check_environment'), patch.object(setup, 'public_fingerprint', return_value='0' * 64), patch.object(setup, 'hidden_prompt', return_value='test-password'), patch.object(setup, 'verify_credentials'), patch.object(setup, 'create_verified_backup', return_value=Path('/verified/backup.tar.gpg')), patch('builtins.input', return_value='cancel'), patch.object(setup, 'upload') as upload, contextlib.redirect_stdout(io.StringIO()):
                 setup.main()
             upload.assert_not_called()
 

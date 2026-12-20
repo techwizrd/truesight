@@ -76,20 +76,22 @@ internal fun LinkReportDialog(
         onDismissRequest = model::dismiss,
         title = { Text(stringResource(R.string.report_link)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.report_public_notice))
-                OutlinedTextField(
-                    value = body,
-                    onValueChange = model::edit,
-                    label = { Text(stringResource(R.string.report_body)) },
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("link_report_body"),
-                    minLines = 5
-                )
-                if (draft.copyReport) {
-                    Text(stringResource(R.string.report_copy_explanation))
-                }
+            Column {
                 if (model.navigationFailed) {
                     Text(stringResource(R.string.report_open_failed), color = MaterialTheme.colorScheme.error)
+                }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.report_public_notice))
+                    OutlinedTextField(
+                        value = body,
+                        onValueChange = model::edit,
+                        label = { Text(stringResource(R.string.report_body)) },
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("link_report_body"),
+                        minLines = 5
+                    )
+                    if (draft.copyReport) {
+                        Text(stringResource(R.string.report_copy_explanation))
+                    }
                 }
             }
         },
