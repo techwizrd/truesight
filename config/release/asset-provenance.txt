@@ -24,3 +24,8 @@ Render with rsvg-convert config/release/feature-graphic.svg -o fastlane/metadata
 Screenshots
 Capture the actual Android UI on an emulator with example.com sample links.
 Do not use personal links or private clipboard content.
+
+Store screenshots refreshed December 20, 2026 from the signed v0.1.1 APK
+(SHA-256 8ef0a2c5286b0a58f1da463bc08dead0ca0c148257211ab23dd9488fee0524ce)
+on an isolated Android 16 emulator. The privacy-controls capture reflects the
+release's enabled-by-default online resolution and current disclosure.
