@@ -34,6 +34,10 @@ Builds:
     versionCode: 2
     commit: v0.1.1
     subdir: app
+    # Upstream builds a clean source snapshot without .git. Match those build
+    # inputs so AGP emits the same VCS metadata; restore Git for provenance checks.
+    prebuild: mv ../.git ../../org.sarkhel.truesight.source-git
+    postbuild: mv ../../org.sarkhel.truesight.source-git ../.git
     gradle:
       - yes
 

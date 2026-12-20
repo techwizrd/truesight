@@ -46,7 +46,8 @@ def main():
     clone_revision('https://gitlab.com/fdroid/fdroiddata.git', config['fdroiddata_commit'], data, sparse=True)
     clone_revision('https://gitlab.com/fdroid/gradlew-fdroid.git', config['gradlew_fdroid_commit'], launcher)
     app = identity()
-    metadata = ROOT / f'fdroid/{app["application_id"]}.yml'
+    upstream_metadata = ROOT / f'fdroid/{app["application_id"]}.yml'
+    metadata = TOOL_ROOT / f'fdroid/{app["application_id"]}.yml'
     recipe = metadata.read_text()
     if f'commit: {args.tag}\n' not in recipe:
         raise ValueError('F-Droid recipe must use the requested tag')
@@ -117,7 +118,8 @@ def main():
         raise
     report.update(config, source_commit=commit,
                   orchestration_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=TOOL_ROOT, text=True).strip(),
-                  orchestration_config_sha256=sha256(TOOL_ROOT / 'config/release/reproducibility.json'), upstream_recipe_sha256=sha256(metadata),
+                  orchestration_config_sha256=sha256(TOOL_ROOT / 'config/release/reproducibility.json'), upstream_recipe_sha256=sha256(upstream_metadata),
+                  orchestration_recipe_sha256=sha256(metadata),
                   build_recipe_sha256=sha256(data / f'metadata/{app["application_id"]}.yml'),
                   gradle_cache='fresh per-container Gradle user home',
                   recipe_import_epoch=epoch,

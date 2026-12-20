@@ -299,3 +299,11 @@ The temporary F-Droid checkout records the imported recipe in Git using the
 tagged app commit's timestamp. This gives F-Droid valid recipe history when it
 sets `SOURCE_DATE_EPOCH` before cloning the app. The report records that timestamp;
 the upstream app tag and source are unchanged.
+
+The recipe comes from the orchestration checkout, with both the original tagged
+recipe hash and the effective recipe hash recorded. For v0.1.1, its prebuild and
+postbuild commands temporarily move Git metadata outside the app checkout and
+restore it after compilation. This matches upstream's clean source snapshot and
+AGP's generated VCS metadata. No source files or APK contents are rewritten, and
+the restored checkout must still match the immutable app commit before signature
+copying can pass. Submit the current recipe with these commands to F-Droid.
