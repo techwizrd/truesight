@@ -46,7 +46,7 @@ jobs:
           java-version: '17'
       - name: Install pinned APK verification tools
         run: |
-          sdkmanager 'build-tools;35.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
           python3 -m venv "$RUNNER_TEMP/release-tools"
           "$RUNNER_TEMP/release-tools/bin/pip" install --require-hashes -r config/release/reproducibility-requirements.txt
           echo "$RUNNER_TEMP/release-tools/bin" >> "$GITHUB_PATH"
