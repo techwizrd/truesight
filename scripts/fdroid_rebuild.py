@@ -2,6 +2,7 @@
 """Rebuild a tagged release using pinned official F-Droid tools, then verify its APK."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -58,6 +59,17 @@ def main():
     recipe = re.sub(r'^Binaries:.*\n', '', recipe, flags=re.M)
     (data / 'metadata').mkdir(exist_ok=True)
     (data / f'metadata/{app["application_id"]}.yml').write_text(recipe)
+    # F-Droid reads the recipe's Git timestamp before cloning the app. An
+    # uncommitted import has no history and older fdroidserver versions export
+    # an empty SOURCE_DATE_EPOCH, which Gradle correctly rejects. Model a real
+    # metadata checkout, using the app commit time for a deterministic import.
+    epoch = subprocess.check_output(['git', 'show', '-s', '--format=%ct', commit], cwd=ROOT, text=True).strip()
+    git_environment = dict(os.environ, GIT_AUTHOR_DATE=f'@{epoch} +0000', GIT_COMMITTER_DATE=f'@{epoch} +0000')
+    subprocess.run(['git', '-C', str(data), 'add', '--sparse', f'metadata/{app["application_id"]}.yml'], check=True)
+    subprocess.run(['git', '-C', str(data), '-c', 'user.name=Truesight reproducibility check',
+                    '-c', 'user.email=reproducibility@localhost', '-c', 'commit.gpgsign=false',
+                    'commit', '-m', f'Import {app["application_id"]} {args.tag} for reproducibility'],
+                   env=git_environment, check=True)
     shutil.copy2(tools / 'buildserver/config.buildserver.yml', data / 'config.yml')
     with (data / 'config.yml').open('a') as config_file:
         config_file.write('\ngradle: /home/vagrant/gradlew-fdroid/gradlew-fdroid\n')
@@ -97,6 +109,7 @@ def main():
                   orchestration_config_sha256=sha256(TOOL_ROOT / 'config/release/reproducibility.json'), upstream_recipe_sha256=sha256(metadata),
                   build_recipe_sha256=sha256(data / f'metadata/{app["application_id"]}.yml'),
                   gradle_cache='fresh per-container Gradle user home',
+                  recipe_import_epoch=epoch,
                   reference_transport='Binaries omitted for authenticated draft; APK compared separately')
     (output / 'fdroid-reproducibility.json').write_text(json.dumps(report, indent=2) + '\n')
     shutil.copy2(rebuilt, output / 'fdroid-release-unsigned.apk')

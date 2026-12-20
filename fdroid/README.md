@@ -294,3 +294,8 @@ build infrastructure without moving a release tag or changing the signed APK.
 The official `gradlew-fdroid` launcher is pinned independently from fdroidserver,
 so its maintained Gradle transparency-log checks can support the source's pinned
 Gradle version. No checksum checks are disabled.
+
+The temporary F-Droid checkout records the imported recipe in Git using the
+tagged app commit's timestamp. This gives F-Droid valid recipe history when it
+sets `SOURCE_DATE_EPOCH` before cloning the app. The report records that timestamp;
+the upstream app tag and source are unchanged.
