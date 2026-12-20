@@ -119,6 +119,9 @@ asset name is `app-release.apk`, matching `Binaries` in the F-Droid recipe.
    Because draft downloads are private, the local recipe copy omits only the
    `Binaries` transport field; the build instructions and allowed signing keys
    are unchanged. The signed APK is verified against the result separately.
+   After GitHub publication, enable the workflow's `public_reference` input to
+   download without authentication and retain `Binaries` for F-Droid's own
+   upstream download and verification, in addition to the independent comparison.
 5. Download that workflow's `fdroid-reproducibility-<tag>` artifact. A successful
    `fdroid-reproducibility.json` binds the source commit, APK hashes, recipe
    hashes, and F-Droid environment revisions. Failure logs are retained; a failed

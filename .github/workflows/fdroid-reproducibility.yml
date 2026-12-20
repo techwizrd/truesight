@@ -6,6 +6,10 @@ on:
         description: Existing release tag with an uploaded draft or published signed APK
         required: true
         type: string
+      public_reference:
+        description: Download without authentication and retain the recipe's Binaries verification
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -21,10 +25,20 @@ jobs:
       contents: write
     steps:
       - name: Download the reference APK (drafts supported)
+        if: ${{ !inputs.public_reference }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern app-release.apk --dir reference
+      - name: Download the published reference APK without authentication
+        if: ${{ inputs.public_reference }}
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          mkdir reference
+          curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/app-release.apk" \
+            --output reference/app-release.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fdroid-reference
@@ -68,7 +82,11 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           TRUESIGHT_RELEASE_SOURCE: ${{ github.workspace }}
-        run: python3 dist/fdroid-tools/scripts/fdroid_rebuild.py --tag "$RELEASE_TAG" --signed-apk dist/reference/app-release.apk --output dist/fdroid
+          PUBLIC_REFERENCE: ${{ inputs.public_reference }}
+        run: |
+          options=()
+          if [ "$PUBLIC_REFERENCE" = true ]; then options+=(--public-reference); fi
+          python3 dist/fdroid-tools/scripts/fdroid_rebuild.py --tag "$RELEASE_TAG" --signed-apk dist/reference/app-release.apk --output dist/fdroid "${options[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

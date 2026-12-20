@@ -31,6 +31,8 @@ def main():
     parser.add_argument('--tag', required=True)
     parser.add_argument('--signed-apk', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--public-reference', action='store_true',
+                        help='Keep Binaries and require F-Droid to download and verify the public APK')
     args = parser.parse_args()
     commit = checked_tag(args.tag)
     verify_apk(args.signed_apk.resolve())
@@ -57,7 +59,11 @@ def main():
         raise ValueError('Reference certificate is not allowed by the F-Droid recipe')
     # Draft release downloads require a GitHub token. Do not pass that token to the
     # source build. Change only the reference-download field; compare explicitly below.
-    recipe = re.sub(r'^Binaries:.*\n', '', recipe, flags=re.M)
+    if args.public_reference:
+        if not re.search(r'^Binaries: https://', recipe, re.M):
+            raise ValueError('Public verification requires an HTTPS Binaries URL')
+    else:
+        recipe = re.sub(r'^Binaries:.*\n', '', recipe, flags=re.M)
     (data / 'metadata').mkdir(exist_ok=True)
     (data / f'metadata/{app["application_id"]}.yml').write_text(recipe)
     # F-Droid reads the recipe's Git timestamp before cloning the app. An
@@ -123,7 +129,9 @@ def main():
                   build_recipe_sha256=sha256(data / f'metadata/{app["application_id"]}.yml'),
                   gradle_cache='fresh per-container Gradle user home',
                   recipe_import_epoch=epoch,
-                  reference_transport='Binaries omitted for authenticated draft; APK compared separately')
+                  reference_transport=('Public Binaries download and F-Droid verification; APK also compared separately'
+                                       if args.public_reference else
+                                       'Binaries omitted for authenticated draft; APK compared separately'))
     (output / 'fdroid-reproducibility.json').write_text(json.dumps(report, indent=2) + '\n')
     print('F-Droid rebuild and signature-copy verification passed. Nothing was published.')
 
