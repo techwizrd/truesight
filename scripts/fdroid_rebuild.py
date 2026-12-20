@@ -75,6 +75,8 @@ def main():
         config['fdroid_image'], '-lc',
         'set -euo pipefail; source /etc/profile; '
         'export PATH="/home/vagrant/fdroidserver:$PATH" PYTHONPATH=/home/vagrant/fdroidserver; '
+        'export GRADLE_USER_HOME=/home/vagrant/truesight-gradle-home; '
+        'mkdir -p "$GRADLE_USER_HOME"; '
         'git config --global --add safe.directory /build; '
         'git config --global --add safe.directory /home/vagrant/fdroidserver; '
         'cd /build; sdkmanager "platforms;android-36" "build-tools;$TRUESIGHT_BUILD_TOOLS"; '
@@ -94,6 +96,7 @@ def main():
                   orchestration_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=TOOL_ROOT, text=True).strip(),
                   orchestration_config_sha256=sha256(TOOL_ROOT / 'config/release/reproducibility.json'), upstream_recipe_sha256=sha256(metadata),
                   build_recipe_sha256=sha256(data / f'metadata/{app["application_id"]}.yml'),
+                  gradle_cache='fresh per-container Gradle user home',
                   reference_transport='Binaries omitted for authenticated draft; APK compared separately')
     (output / 'fdroid-reproducibility.json').write_text(json.dumps(report, indent=2) + '\n')
     shutil.copy2(rebuilt, output / 'fdroid-release-unsigned.apk')
