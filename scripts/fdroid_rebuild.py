@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 
-from check_reproducibility import compare
+from check_reproducibility import compare, zip_differences
 from release_common import ROOT, TOOL_ROOT, checked_tag, configuration, fingerprint, identity, sha256, verify_apk
 
 
@@ -103,7 +103,18 @@ def main():
     actual = subprocess.check_output(['git', '-c', f'safe.directory={built_source}', '-C', str(built_source), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != commit:
         raise ValueError('F-Droid rebuilt a different source commit')
-    report = compare(args.signed_apk, rebuilt, signed=True)
+    # Preserve the independent output even if verification fails, so differences
+    # can be diagnosed without replacing or relaxing the signature-copy check.
+    shutil.copy2(rebuilt, output / 'fdroid-release-unsigned.apk')
+    try:
+        report = compare(args.signed_apk, rebuilt, signed=True)
+    except subprocess.CalledProcessError:
+        (output / 'fdroid-comparison-diagnostics.json').write_text(json.dumps({
+            'verified': False, 'reference_sha256': sha256(args.signed_apk),
+            'rebuilt_sha256': sha256(rebuilt),
+            'changed_zip_entries': zip_differences(args.signed_apk, rebuilt),
+        }, indent=2) + '\n')
+        raise
     report.update(config, source_commit=commit,
                   orchestration_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=TOOL_ROOT, text=True).strip(),
                   orchestration_config_sha256=sha256(TOOL_ROOT / 'config/release/reproducibility.json'), upstream_recipe_sha256=sha256(metadata),
@@ -112,7 +123,6 @@ def main():
                   recipe_import_epoch=epoch,
                   reference_transport='Binaries omitted for authenticated draft; APK compared separately')
     (output / 'fdroid-reproducibility.json').write_text(json.dumps(report, indent=2) + '\n')
-    shutil.copy2(rebuilt, output / 'fdroid-release-unsigned.apk')
     print('F-Droid rebuild and signature-copy verification passed. Nothing was published.')
 
 

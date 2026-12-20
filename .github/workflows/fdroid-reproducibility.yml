@@ -78,4 +78,5 @@ jobs:
             dist/fdroid/build.log
             dist/fdroid/fdroiddata/logs/
             dist/fdroid/fdroid-reproducibility.json
+            dist/fdroid/fdroid-comparison-diagnostics.json
             dist/fdroid/fdroid-release-unsigned.apk
