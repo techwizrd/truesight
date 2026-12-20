@@ -20,7 +20,10 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.MediaType.Companion.toMediaType
 import okio.Timeout
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SiteSoftwareDetectionTest {
@@ -69,9 +72,13 @@ class SiteSoftwareDetectionTest {
 
     @Test fun sameOriginRedirectAllowedOnceWithoutLinkRedirectCount() = runBlocking {
         val requests = mutableListOf<Request>()
-        val result = RemoteRedirectFollower.followCancellable(url, policy, factory(requests) {
-            if (requests.size == 1) response(it, "", 302, "/home?tracking=x") else response(it, html)
-        })
+        val result = RemoteRedirectFollower.followCancellable(
+            url,
+            policy,
+            factory(requests) {
+                if (requests.size == 1) response(it, "", 302, "/home?tracking=x") else response(it, html)
+            }
+        )
         assertEquals(listOf("https://shop.example/", "https://shop.example/home"), requests.map { it.url.toString() })
         assertEquals(setOf(SiteSoftware.SHOPIFY), result.detectedSoftware)
         assertEquals(url, result.resolvedUrl)
@@ -135,26 +142,66 @@ class SiteSoftwareDetectionTest {
         repeat(3) { mode ->
             val started = CountDownLatch(1)
             val cancelled = CountDownLatch(1)
-            val factory = Call.Factory { request -> object : FakeCall(request) {
-                override fun execute(): Response {
-                    started.countDown()
-                    try { cancelled.await() } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
-                    throw IOException("Cancelled")
+            val factory = Call.Factory { request ->
+                object : FakeCall(request) {
+                    override fun execute(): Response {
+                        started.countDown()
+                        try {
+                            cancelled.await()
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                        }
+                        throw IOException("Cancelled")
+                    }
+                    override fun cancel() {
+                        cancelled.countDown()
+                    }
                 }
-                override fun cancel() { cancelled.countDown() }
-            } }
+            }
             val job = async(Dispatchers.Default) {
-                if (mode == 1) withTimeoutOrNull(500) { RemoteRedirectFollower.followCancellable(url, policy, factory) }
-                else RemoteRedirectFollower.followCancellable(url, policy, factory)
+                if (mode == 1) {
+                    withTimeoutOrNull(500) { RemoteRedirectFollower.followCancellable(url, policy, factory) }
+                } else {
+                    RemoteRedirectFollower.followCancellable(url, policy, factory)
+                }
             }
             assertTrue(started.await(2, TimeUnit.SECONDS))
             when (mode) {
                 0 -> job.cancelAndJoin()
                 1 -> assertNull(job.await())
-                else -> { RemoteRedirectFollower.invalidateCache(); assertTrue(job.await()!!.unavailable) }
+                else -> {
+                    RemoteRedirectFollower.invalidateCache()
+                    assertTrue(job.await()!!.unavailable)
+                }
             }
             assertTrue(cancelled.await(1, TimeUnit.SECONDS))
         }
+    }
+
+    @Test fun largeHomepagesUseOnlyTheBoundedPrefix() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val factory = factory(requests) { response(it, html + "x".repeat(512 * 1024)) }
+        assertEquals(setOf(SiteSoftware.SHOPIFY), RemoteRedirectFollower.followCancellable(url, policy, factory).detectedSoftware)
+        RemoteRedirectFollower.invalidateCache()
+        val lateMarkers = factory(requests) { response(it, "x".repeat(256 * 1024) + html) }
+        val result = RemoteRedirectFollower.followCancellable(url, policy, lateMarkers)
+        assertTrue(result.detectedSoftware.isEmpty())
+        assertTrue(result.unavailable)
+    }
+
+    @Test fun urlCacheCannotExtendTheHomepageEvidenceLifetime() = runBlocking {
+        var now = 0L
+        RemoteRedirectFollower.cacheTimeNanos = { now }
+        val requests = mutableListOf<Request>()
+        val factory = factory(requests) { response(it, html) }
+        RemoteRedirectFollower.followCancellable(url, policy, factory)
+        now = TimeUnit.MINUTES.toNanos(9)
+        val other = url.replace("shirt", "other")
+        RemoteRedirectFollower.followCancellable(other, policy, factory)
+        assertEquals(1, requests.size)
+        now = TimeUnit.MINUTES.toNanos(11)
+        RemoteRedirectFollower.followCancellable(other, policy, factory)
+        assertEquals(2, requests.size)
     }
 
     private fun responseType(type: String, code: Int = 200, body: String = html): (Request) -> Response = {
@@ -163,7 +210,9 @@ class SiteSoftwareDetectionTest {
 
     private fun factory(requests: MutableList<Request>, reply: (Request) -> Response): Call.Factory = Call.Factory { request ->
         requests += request
-        object : FakeCall(request) { override fun execute() = reply(request) }
+        object : FakeCall(request) {
+            override fun execute() = reply(request)
+        }
     }
 
     private fun response(request: Request, body: String, code: Int = 200, location: String? = null, type: String = "text/html"): Response {

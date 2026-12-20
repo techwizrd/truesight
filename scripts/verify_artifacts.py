@@ -10,16 +10,13 @@ import shutil
 import subprocess
 import zipfile
 
+from release_common import sdk_tools
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--unsigned', action='store_true', help='Validate CI/F-Droid source outputs without signing')
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
-sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
-if not sdk:
-    properties = (root / 'local.properties').read_text()
-    sdk = re.search(r'^sdk.dir=(.+)$', properties, re.M)[1]
-versions = sorted((Path(sdk) / 'build-tools').iterdir(), key=lambda p: tuple(int(n) for n in re.findall(r'\d+', p.name)))
-tools = versions[-1]
+tools = sdk_tools(root)
 apk = root / ('app/build/outputs/apk/release/app-release-unsigned.apk' if args.unsigned else 'app/build/outputs/apk/release/app-release.apk')
 aab = root / 'app/build/outputs/bundle/release/app-release.aab'
 badging = subprocess.check_output([str(tools / 'aapt'), 'dump', 'badging', str(apk)], text=True)

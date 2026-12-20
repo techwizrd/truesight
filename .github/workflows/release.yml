@@ -1,4 +1,4 @@
-name: Prepare signed release
+name: Prepare draft release
 on:
   workflow_dispatch:
     inputs:
@@ -8,26 +8,90 @@ on:
         type: string
 permissions:
   contents: read
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  unsigned:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [a, b]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+      - name: Install pinned Android tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Validate tagged source and release tooling
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 scripts/check_release.py --publish
+          python3 -m unittest discover -s scripts/tests -v
+      - name: Verify source before loading signing credentials
+        if: matrix.replica == 'a'
+        run: |
+          ./gradlew lintAll testDebugUnitTest :shared:test :app:bundleRelease :app:writeRuntimeDependencyInventory
+          python3 scripts/refresh_notices.py --check
+      - name: Build unsigned APK in an independent clean directory
+        env:
+          REPLICA: ${{ matrix.replica }}
+        run: python3 scripts/rebuild_release.py --output "dist/unsigned-$REPLICA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: unsigned-${{ matrix.replica }}
+          if-no-files-found: error
+          path: dist/unsigned-${{ matrix.replica }}/
+  sign:
+    needs: unsigned
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     environment: release
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+      - name: Install pinned verification tools
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          python3 -m venv "$RUNNER_TEMP/release-tools"
+          "$RUNNER_TEMP/release-tools/bin/pip" install --require-hashes -r config/release/reproducibility-requirements.txt
+          echo "$RUNNER_TEMP/release-tools/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: unsigned-*
+          path: dist/reference
       - name: Verify public release details
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           TRUESIGHT_SIGNING_SHA256: ${{ vars.TRUESIGHT_SIGNING_SHA256 }}
         run: python3 scripts/check_release.py --publish
-      - name: Verify source before loading signing credentials
-        run: ./gradlew lintAll testDebugUnitTest :shared:test :app:bundleRelease
+      - name: Require independently reproduced unsigned APKs before signing
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p "dist/releases/$RELEASE_TAG"
+          python3 scripts/check_reproducibility.py dist/reference/unsigned-a/app-release-unsigned.apk dist/reference/unsigned-b/app-release-unsigned.apk --build-manifests dist/reference/unsigned-a/environment.json dist/reference/unsigned-b/environment.json --report "dist/releases/$RELEASE_TAG/reproducibility.json"
+          cp dist/reference/unsigned-a/environment.json "dist/releases/$RELEASE_TAG/build-a.json"
+          cp dist/reference/unsigned-b/environment.json "dist/releases/$RELEASE_TAG/build-b.json"
       - name: Build signed APK and AAB
         env:
           KEYSTORE_BASE64: ${{ secrets.TRUESIGHT_KEYSTORE_BASE64 }}
@@ -39,11 +103,14 @@ jobs:
           set -euo pipefail
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$TRUESIGHT_KEYSTORE"
-          ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
-      - name: Verify APK identity and signature
+          ./gradlew --no-daemon --no-build-cache --no-configuration-cache :app:assembleRelease :app:bundleRelease
+      - name: Verify artifacts and signed-to-unsigned reproducibility
         env:
+          RELEASE_TAG: ${{ inputs.tag }}
           TRUESIGHT_SIGNING_SHA256: ${{ vars.TRUESIGHT_SIGNING_SHA256 }}
-        run: python3 scripts/verify_artifacts.py
+        run: |
+          python3 scripts/verify_artifacts.py
+          python3 scripts/check_reproducibility.py "dist/releases/$RELEASE_TAG/app-release.apk" dist/reference/unsigned-a/app-release-unsigned.apk --signed --report "dist/releases/$RELEASE_TAG/signed-reproducibility.json"
       - name: Remove temporary keystore
         if: always()
         run: rm -f "${{ runner.temp }}/truesight-release.keystore"
@@ -51,6 +118,32 @@ jobs:
         with:
           name: signed-release
           if-no-files-found: error
-          path: |
-            dist/releases/
-            app/build/outputs/mapping/release/
+          path: dist/releases/${{ inputs.tag }}/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-mapping
+          if-no-files-found: error
+          path: app/build/outputs/mapping/release/
+  draft:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned artifact verification tools
+        run: sdkmanager 'build-tools;35.0.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-release
+          path: dist/draft
+      - name: Create or refresh the draft without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python3 scripts/draft_release.py --tag "$RELEASE_TAG" --artifacts dist/draft

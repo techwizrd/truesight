@@ -5,8 +5,9 @@ object SiteSoftwareProfiles {
     // Shopify documents these as discovery attribution, distinct from product selections:
     // https://shopify.dev/docs/api/liquid/objects/variant
     internal val shopifyKeys = setOf("_pos", "_sid", "_ss", "_fid")
+    private val scriptTypes = setOf("", "text/javascript", "application/javascript", "module")
     private val articlePath = Regex("^/(?:pub/[^/]+/)?p/[^/]+/?$")
-    private val comments = Regex("<!--[\\s\\S]*?-->")
+    private val comments = Regex("<!--[\\s\\S]*?(?:-->|$)")
     private val scripts = Regex("<script\\b([^>]*)>([\\s\\S]*?)</script\\s*>", RegexOption.IGNORE_CASE)
     private val meta = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE)
     private val attributes = Regex("([a-zA-Z_:][a-zA-Z0-9_:.-]*)\\s*=\\s*([\"'])(.*?)\\2")
@@ -22,8 +23,10 @@ object SiteSoftwareProfiles {
     fun detect(html: String): Set<SiteSoftware> {
         val content = html.replace(comments, "")
         val scriptMatches = scripts.findAll(content).toList()
-        val inline = scriptMatches.joinToString("\n") { it.groupValues[2] }
-        val generators = meta.findAll(content).map { attrs(it.value) }.filter {
+        val inline = scriptMatches.filter {
+            attrs(it.groupValues[1])["type"].orEmpty().lowercase() in scriptTypes
+        }.joinToString("\n") { it.groupValues[2] }
+        val generators = meta.findAll(content.replace(scripts, "")).map { attrs(it.value) }.filter {
             it["name"]?.equals("generator", ignoreCase = true) == true
         }.mapNotNull { it["content"] }.toList()
         return buildSet {
@@ -34,12 +37,10 @@ object SiteSoftwareProfiles {
             if (generators.any { it.matches(Regex("WordPress(?:\\s+.*)?", RegexOption.IGNORE_CASE)) }) {
                 add(SiteSoftware.WORDPRESS)
             }
-            if (generators.any { it.equals("Substack", ignoreCase = true) } && scriptMatches.any {
-                    val src = attrs(it.groupValues[1])["src"].orEmpty()
-                    val url = if (src.startsWith("//")) "https:$src" else src
-                    val parts = UrlPartsParser.parse(url)
-                    parts != null && parts.scheme == "https" && isUnder(parts.host, "substackcdn.com")
-                }) add(SiteSoftware.SUBSTACK)
+            val hasSubstackScript = scriptMatches.any { isSubstackScript(it.groupValues[1]) }
+            if (generators.any { it.equals("Substack", ignoreCase = true) } && hasSubstackScript) {
+                add(SiteSoftware.SUBSTACK)
+            }
         }
     }
 
@@ -56,6 +57,13 @@ object SiteSoftwareProfiles {
     }
 
     internal fun isSubstackArticle(path: String): Boolean = articlePath.matches(path)
+
+    private fun isSubstackScript(attributes: String): Boolean {
+        val src = attrs(attributes)["src"].orEmpty()
+        val url = if (src.startsWith("//")) "https:$src" else src
+        val parts = UrlPartsParser.parse(url) ?: return false
+        return parts.scheme == "https" && isUnder(parts.host, "substackcdn.com")
+    }
 
     private fun attrs(text: String): Map<String, String> = attributes.findAll(text).associate {
         it.groupValues[1].lowercase() to it.groupValues[3]

@@ -48,6 +48,10 @@ internal object DomainMatchers {
         return isHostOrSubdomain(host, "redfin.com")
     }
 
+    fun isStubHubHost(host: String): Boolean {
+        return isHostOrSubdomain(host, "stubhub.com")
+    }
+
     fun isMediumHost(host: String): Boolean {
         return isHostOrSubdomain(host, "medium.com")
     }

@@ -36,7 +36,7 @@ separate milestone.
 - [x] Use GitHub Pages for the public privacy policy.
 - [x] Remove the fixed Twitter/X-to-Nitter rewrite; preserve original hosts.
 - [x] Keep iOS packaging and distribution outside the Android release scope.
-- [ ] Choose a public support email. **Explicitly left pending by the owner.**
+- [x] Use GitHub Issues as the public support contact for GitHub and F-Droid, as confirmed by the owner.
 - [ ] Confirm the original IconKitchen export/glyph/background provenance.
   **Explicitly left pending by the owner.** See `config/release/asset-provenance.txt`.
 
@@ -112,8 +112,11 @@ separate milestone.
   from Gradle outputs. A subsequent unsigned packaging check replaced the first
   signed build outputs; regenerate distribution copies with the helper when
   preparing an upload. The completed real-key verification remains recorded.
-- [ ] Configure required reviewers, signing secrets, and the public certificate
-  variable in the repository's `release` environment.
+- [x] Create the protected `release` environment with owner review, no administrator
+  bypass, and main/version-tag deployment restrictions; set the public certificate.
+- [x] Add a local helper that privately prompts, verifies the existing key, and
+  uploads environment secrets using GitHub CLI stdin.
+- [ ] Run the helper locally to upload the four signing secrets.
 - [ ] Obtain green remote CI results and test the final signed artifacts.
 - [ ] Create immutable `v0.1.1` only after final review and all release gates pass.
 
@@ -138,7 +141,7 @@ separate change with device and minified-release validation.
   `fastlane/metadata/android/en-US/`.
 - [x] Prepare a manual GitHub Pages deployment workflow, gated on removing the
   pending-contact statement from the bundled policy.
-- [ ] Add the chosen public support email and regenerate the hosted policy.
+- [x] Remove the pending email placeholder, use GitHub Issues, and regenerate the hosted policy.
 - [ ] Enable Pages in repository settings, publish the policy, and verify its URL.
 - [ ] Complete the original icon provenance review before distributing its assets.
 - [ ] Review whether tablet screenshots are appropriate and capture any needed.

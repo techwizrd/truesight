@@ -1,0 +1,6 @@
+{
+  "build_tools": "35.0.0",
+  "fdroid_image": "registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2",
+  "fdroidserver_commit": "92229a9152a31d005503bac64d773551f0655494",
+  "fdroiddata_commit": "03853bb7fed6975a88570bece1eac02fc995615f"
+}

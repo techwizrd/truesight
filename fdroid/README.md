@@ -57,6 +57,21 @@ Do not submit the current recipe for ordinary independent F-Droid signing.
    Add the corresponding secrets and `TRUESIGHT_KEYSTORE_BASE64`; base64 is an
    encoding, not encryption. Set the public environment variable
    `TRUESIGHT_SIGNING_SHA256` to the expected certificate fingerprint.
+   The local helper can upload the four environment secrets without placing
+   passwords in chat, command arguments, or local files:
+
+   ```bash
+   python3 scripts/upload_signing_secrets.py
+   ```
+
+   Run it yourself in a terminal after `gh auth login`. It defaults to the
+   existing `~/Dropbox/PGP/release-keystore.jks` and `truesight-release` alias,
+   checks the public certificate and private-key password before any upload,
+   then asks you to type the destination repository/environment. Secrets go to
+   GitHub through `gh` stdin; the helper never starts or publishes a release.
+   Rerunning replaces only the four named signing secrets and the public
+   fingerprint variable. If an upload fails midway, rerun to complete setup.
+
 6. Build an upstream signed APK from the exact immutable tag. Verify with
    `python3 scripts/verify_artifacts.py` (the expected fingerprint must be in the
    environment). Compare the APK certificate with Play's app-signing certificate.
@@ -70,14 +85,82 @@ Do not submit the current recipe for ordinary independent F-Droid signing.
    enable a Play key upgrade without evaluating compatibility with F-Droid and
    older supported Android versions.
 
-The `Prepare signed release` workflow builds artifacts for review; it does not
-publish a release, upload to Play, or create/move tags. The old automatic debug
-and unsigned-APK publication jobs have been removed.
+The `Prepare draft release` workflow builds two independent unsigned APKs,
+requires a byte-for-byte match, signs and verifies the APK/AAB, and creates or
+refreshes a **draft** GitHub Release. It never publishes, uploads to Play, or
+creates/moves tags. It refuses to modify a published release. The stable APK
+asset name is `app-release.apk`, matching `Binaries` in the F-Droid recipe.
+
+## Draft and reproducibility workflow
+
+1. Commit the complete release source, including these workflows, and finish the
+   contact and asset-license gates. Merge the workflow changes into the default
+   branch before tagging (GitHub restricts release creation when tag workflow
+   files differ from the default branch). Configure the protected `release` environment
+   and signing secrets described above. `python3 scripts/check_release.py --publish`
+   must pass before signing; this does not publish anything.
+2. Create the immutable matching version tag only after final validation. Run
+   **Prepare draft release** from Actions, supplying that existing tag. Two jobs
+   build fresh source snapshots with Gradle build caches disabled. Build tools
+   are pinned in both Gradle modules and `config/release/reproducibility.json`.
+   Release jobs use Java 21, matching the pinned F-Droid image's Java major.
+   JDK details, source commit, dependency-verification hash, APK hashes, and dirty
+   source status are recorded in `build-a.json` and `build-b.json`.
+3. Review the draft's APK, AAB, `SHA256SUMS`, `reproducibility.json`, and
+   `signed-reproducibility.json`. The latter verifies the signed APK against the
+   reproduced unsigned APK using hash-pinned `apksigcopier` and the expected
+   certificate. ZIP content similarity alone is never accepted as a pass.
+4. Run **Verify F-Droid reproducibility** for the same tag. It can download the
+   APK from an authenticated draft, then builds the recipe using digest-pinned
+   official F-Droid infrastructure and pinned `fdroidserver`/`fdroiddata` commits.
+   The container receives no signing keys, GitHub token, or Docker socket.
+   Because draft downloads are private, the local recipe copy omits only the
+   `Binaries` transport field; the build instructions and allowed signing keys
+   are unchanged. The signed APK is verified against the result separately.
+5. Download that workflow's `fdroid-reproducibility-<tag>` artifact. A successful
+   `fdroid-reproducibility.json` binds the source commit, APK hashes, recipe
+   hashes, and F-Droid environment revisions. Failure logs are retained; a failed
+   check must not be treated as F-Droid compatibility. Inspect differences with
+   `diffoscope` rather than normalizing away build differences.
+6. After both checks pass and the final signed APK is tested, manually publish
+   the GitHub draft. Its public APK URL then becomes available to F-Droid's
+   normal `Binaries` verification. Submit the **unmodified** recipe and the
+   reproducibility logs to `fdroiddata`. A GitHub check is not F-Droid acceptance.
+
+Local unsigned reproducibility checks (no signing credentials required):
+
+```bash
+python3 scripts/rebuild_release.py --output dist/repro-a
+python3 scripts/rebuild_release.py --output dist/repro-b
+python3 scripts/check_reproducibility.py dist/repro-a/app-release-unsigned.apk dist/repro-b/app-release-unsigned.apk --report dist/reproducibility.json
+```
+
+Use new output directories for each run; scripts do not overwrite previous
+build evidence. Local snapshots include uncommitted source changes and mark
+that fact in their manifests. Release drafts require clean tagged-source
+manifests. Install the comparison tools in a virtual environment with
+`pip install --require-hashes -r config/release/reproducibility-requirements.txt`.
+Given a signed release and an independent F-Droid unsigned APK, verify with:
+
+```bash
+python3 scripts/check_reproducibility.py app-release.apk fdroid-unsigned.apk --signed --report fdroid-reproducibility.json
+```
+
+The fully automated F-Droid check can also run locally with Docker:
+
+```bash
+python3 scripts/fdroid_rebuild.py --tag v0.1.1 --signed-apk dist/releases/v0.1.1/app-release.apk --output dist/fdroid-v0.1.1
+```
+
+Update the official image digest and F-Droid source commits in
+`config/release/reproducibility.json` deliberately and rerun validation when
+updating the build environment. Do not substitute a mutable image tag.
 
 ## Policy and store checklist
 
-- Choose a public support email, update the bundled privacy policy, and run
-  `python3 scripts/render_privacy.py`.
+- GitHub Issues is the public support contact for GitHub and F-Droid. Keep the
+  bundled privacy policy synchronized with `python3 scripts/render_privacy.py`.
+  Play-specific contact requirements remain outside this release.
 - Enable GitHub Pages with GitHub Actions as the source, then run the manual
   `Publish privacy policy` workflow after reviewing the policy.
 - Review the actual network flows against Play Data Safety guidance. Local mode

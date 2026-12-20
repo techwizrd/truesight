@@ -29,6 +29,7 @@ ktlint {
 android {
     namespace = "com.truesight.truesight"
     compileSdk = 36
+    buildToolsVersion = "35.0.0" // Keep aligned with config/release/reproducibility.json.
 
     defaultConfig {
         applicationId = "org.sarkhel.truesight"

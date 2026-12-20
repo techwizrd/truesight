@@ -49,6 +49,8 @@ class TrackingProfilesTest {
         val shopify = "<script>Shopify.shop = 'electric-witch.myshopify.com'; Shopify.theme = {\"name\":\"EW\"};</script>"
         assertEquals(setOf(SiteSoftware.SHOPIFY), SiteSoftwareProfiles.detect(shopify))
         assertTrue(SiteSoftwareProfiles.detect("<!--$shopify-->").isEmpty())
+        assertTrue(SiteSoftwareProfiles.detect("<!--$shopify").isEmpty())
+        assertTrue(SiteSoftwareProfiles.detect(shopify.replace("<script>", "<script type='application/json'>")).isEmpty())
         assertTrue(SiteSoftwareProfiles.detect(shopify.replace("Shopify.theme", "Other.theme")).isEmpty())
         assertTrue(SiteSoftwareProfiles.detect(shopify.replace(".myshopify.com'", ".myshopify.com.attacker.example'")).isEmpty())
         val wp = "<META content='WordPress 6.9' name='generator'>"

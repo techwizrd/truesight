@@ -79,6 +79,8 @@ internal fun LinkStripperApp(
     val factory = remember(context) { CleanerViewModelFactory(context) }
     val cleanerViewModel: CleanerViewModel = viewModel(factory = factory)
     val uiState = cleanerViewModel.uiState
+    val reportModel: LinkReportViewModel = viewModel()
+    val onReport: (LinkReportContext) -> Unit = { reportModel.open(it, reportEnvironment(context)) }
 
     BackHandler(enabled = uiState.currentScreen != AppScreen.Cleaner) {
         cleanerViewModel.backToCleaner()
@@ -109,7 +111,7 @@ internal fun LinkStripperApp(
                 label = "app-screen"
             ) { screen ->
                 when (screen) {
-                    AppScreen.Cleaner -> CleanerScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel)
+                    AppScreen.Cleaner -> CleanerScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel, onReport = onReport)
                     AppScreen.Settings -> SettingsScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel)
                     AppScreen.Privacy -> InformationContent(isPrivacy = true)
                     AppScreen.Notices -> InformationContent(isPrivacy = false)
@@ -121,8 +123,10 @@ internal fun LinkStripperApp(
     CleanerActionSheet(
         uiState = uiState,
         maxSheetHeight = screenHeightDp * 0.85f,
-        onDismiss = cleanerViewModel::dismissActionSheet
+        onDismiss = cleanerViewModel::dismissActionSheet,
+        onReport = onReport
     )
+    LinkReportDialog(model = reportModel, onOpen = { draft, body -> openLinkReport(context, draft, body) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -176,75 +180,30 @@ private fun CleanerTopBar(
 private fun CleanerActionSheet(
     uiState: CleanerUiState,
     maxSheetHeight: androidx.compose.ui.unit.Dp,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onReport: (LinkReportContext) -> Unit
 ) {
     if (!uiState.showActionSheet || uiState.cleanedUrl.isBlank()) {
         return
     }
 
-    val context = LocalContext.current
+    val result = uiState.linkReportContext()
+    val actions = cleanerResultActions(result, onDismiss, onReport)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         modifier = Modifier.navigationBarsPadding()
     ) {
-        Column(
-            modifier = Modifier
-                .heightIn(max = maxSheetHeight)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = cleanedSummaryText(
-                        context = context,
-                        paramsRemoved = uiState.paramsRemoved,
-                        redirectsFollowed = uiState.redirectsFollowed
-                    ),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                if (uiState.resolutionUnavailable) {
-                    Text(text = stringResource(R.string.resolution_unavailable))
-                }
-                Text(
-                    text = stringResourceSafe(context, R.string.original_url),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Text(
-                    text = uiState.originalUrl,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                HorizontalDivider()
-                Text(
-                    text = stringResourceSafe(context, R.string.cleaned_url),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Text(
-                    text = uiState.cleanedUrl,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            HorizontalDivider()
-            ResultActionsRow(
-                context = context,
-                cleanedUrl = uiState.cleanedUrl,
-                onClose = onDismiss
-            )
-        }
+        LinkResultSheetContent(result, maxSheetHeight, actions)
     }
 }
 
 @Composable
 private fun CleanerScreenContent(
     uiState: CleanerUiState,
-    cleanerViewModel: CleanerViewModel
+    cleanerViewModel: CleanerViewModel,
+    onReport: (LinkReportContext) -> Unit
 ) {
     val context = LocalContext.current
 
@@ -286,15 +245,10 @@ private fun CleanerScreenContent(
                 shrinkVertically(animationSpec = tween(durationMillis = 180))
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ResultCard(
-                    originalUrl = uiState.originalUrl,
-                    cleanedUrl = uiState.cleanedUrl
-                )
-                ResultActionsRow(
-                    context = context,
-                    cleanedUrl = uiState.cleanedUrl,
-                    onClose = cleanerViewModel::dismissActionSheet
-                )
+                val result = uiState.linkReportContext()
+                val actions = cleanerResultActions(result, cleanerViewModel::dismissActionSheet, onReport)
+                ResultCard(result, actions)
+                LinkResultActions(actions)
             }
         }
     }
@@ -402,79 +356,57 @@ private fun SettingsScreenContent(
 }
 
 @Composable
-private fun ResultCard(originalUrl: String, cleanedUrl: String) {
+private fun ResultCard(result: LinkReportContext, actions: LinkResultCallbacks) {
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = stringResource(R.string.original_url),
-                style = MaterialTheme.typography.labelLarge
-            )
-            ScrollableUrlText(
-                text = originalUrl,
-                style = MaterialTheme.typography.bodySmall
-            )
-            HorizontalDivider()
-            Text(
-                text = stringResource(R.string.cleaned_url),
-                style = MaterialTheme.typography.labelLarge
-            )
-            ScrollableUrlText(
-                text = cleanedUrl,
-                style = MaterialTheme.typography.bodyMedium
-            )
+            LinkResultHeader(result, actions)
+            LinkResultComparison(result)
         }
     }
 }
 
 @Composable
-private fun ResultActionsRow(
-    context: Context,
-    cleanedUrl: String,
-    onClose: () -> Unit
-) {
+private fun cleanerResultActions(
+    result: LinkReportContext,
+    onClose: () -> Unit,
+    onReport: (LinkReportContext) -> Unit
+): LinkResultCallbacks {
+    val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                shareCleanedUrl(context, cleanedUrl, launchAsNewTask = true)
-                onClose()
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(text = stringResourceSafe(context, R.string.share))
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                    copyCleanedUrl(context, cleanedUrl)
-                    onClose()
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(text = stringResourceSafe(context, R.string.copy))
-            }
-            OutlinedButton(
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                    openCleanedUrl(context, cleanedUrl, launchAsNewTask = true)
-                    onClose()
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(text = stringResourceSafe(context, R.string.open))
-            }
-        }
-    }
+    fun vibrate() = hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+    return LinkResultCallbacks(
+        onShare = {
+            vibrate()
+            if (shareCleanedUrl(context, result.cleanedUrl, launchAsNewTask = true)) onClose()
+        },
+        onCopy = {
+            vibrate()
+            copyCleanedUrl(context, result.cleanedUrl)
+            onClose()
+        },
+        onOpen = {
+            vibrate()
+            openCleanedUrl(context, result.cleanedUrl, launchAsNewTask = true)
+            onClose()
+        },
+        onShareOriginal = {
+            vibrate()
+            if (shareOriginalUrl(context, result.originalUrl, launchAsNewTask = true)) onClose()
+        },
+        onReport = { onReport(result) }
+    )
 }
+
+private fun CleanerUiState.linkReportContext() = LinkReportContext(
+    originalUrl,
+    cleanedUrl,
+    paramsRemoved,
+    redirectsFollowed,
+    resolutionUnavailable
+)
 
 @Preview(showBackground = true)
 @Composable

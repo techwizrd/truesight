@@ -1,5 +1,5 @@
 Truesight Privacy Policy
-Last updated: October 25, 2026
+Last updated: December 20, 2026
 
 Truesight (org.sarkhel.truesight) cleans links you choose to paste or share. The Android app is developed by Kunal K. Sarkhel.
 
@@ -12,7 +12,10 @@ Optional online resolution
 Requests use HTTPS, do not use browser cookies or accounts, and start redirect resolution only for supported short-link services, following up to five redirect hops across domains. Site-software detection follows at most one same-origin homepage redirect. Unsafe destinations are blocked. When a device HTTP proxy is configured, online resolution falls back to local cleaning rather than bypassing your proxy. VPN routing still applies. Resolution may fail or time out; local cleaning remains available. Turn off online resolution in Settings to stop future resolution requests and cancel active requests.
 
 Copying, sharing, and opening
-Truesight reads the text you explicitly paste or share with it. It does not monitor your clipboard in the background. Copy places the cleaned link on the system clipboard, where Android and other permitted apps may access it. Share passes the link to the app you select. Open sends the link to an app that handles it, which may contact the destination and apply its own privacy practices.
+Truesight reads the text you explicitly paste or share with it. It does not monitor your clipboard in the background. Copy places the cleaned link on the system clipboard, where Android and other permitted apps may access it. Share passes the cleaned link to the app you select. “Share original link” passes the original extracted URL, including its query and fragment, to the selected app. Open sends the link to an app that handles it, which may contact the destination and apply its own privacy practices.
+
+Reporting cleaning problems
+“Report a link” prepares an editable draft containing the original and cleaned URLs, app and Android versions, and cleaning outcome counts. Review and remove private information before continuing: GitHub issues are public. Opening a draft sends the reviewed report to GitHub in the browser or app handling the link; you submit the issue yourself. Long reports are copied to your clipboard for you to paste into GitHub, without automatic truncation. Drafts remain only in process memory until dismissed or the process ends. Reports are not submitted automatically, and Truesight does not store a report history or use a reporting server.
 
 Storage and retention
 Cleaner preferences are stored locally until changed, app storage is cleared, or the app is uninstalled. Successful resolution results are reused from a process-memory cache for up to ten minutes, with a maximum of 128 entries. Android also caches successful homepage classifications (including unknown software) by origin for up to ten minutes in a separate process-memory cache of at most 128 entries. Homepage HTML is not retained after classification; offline mode does not use these classifications. Cache entries include URLs and can remain in memory until evicted, preferences change, or the process ends. Links displayed in the app also remain in process memory while the screen state is retained. Cancelled or failed resolution results are not cached. Truesight does not keep a persistent link history and does not log link contents or network exception messages.
@@ -21,4 +24,4 @@ Android backup
 Cloud backup of Truesight app data is disabled. Android or device manufacturers may provide device-transfer behavior outside the app’s control. Do not rely on the app to erase a link copied to the system clipboard or shared with another app.
 
 Contact and changes
-The policy is published at https://techwizrd.github.io/truesight/privacy.html. Support and privacy questions can be raised at https://github.com/techwizrd/truesight/issues. Do not include private URLs in public issue reports. A public support email will be added before store publication. Changes to data handling will be reflected in this policy and the store disclosures.
+The policy is published at https://techwizrd.github.io/truesight/privacy.html. Support and privacy questions can be raised at https://github.com/techwizrd/truesight/issues. Do not include private URLs in public issue reports. GitHub Issues is the public support contact for the GitHub and F-Droid distributions. Changes to data handling will be reflected in this policy and the store disclosures.

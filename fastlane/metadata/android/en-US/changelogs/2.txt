@@ -1,4 +1,5 @@
-Privacy first: instant local cleaning by default, with optional short-link resolution.
-Safer HTTPS requests, cancellation, and clear offline fallback.
-Preserve access links, seller choices, and valid URL punctuation.
-Accessible settings and more accurate cleaning summaries.
+Improved campaign/ad cleanup and Shopify/Substack rules.
+Safer HTTPS resolution with cancellation and local fallback; online checks can be disabled in Settings.
+New result details, original-link sharing, and issue reporting.
+Preserve access links, product choices, and query bytes.
+Signed-release and reproducibility tooling for GitHub and F-Droid.

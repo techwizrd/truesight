@@ -6,6 +6,14 @@ still require confirmation from the original export/project. Material Symbols ar
 Apache-2.0: https://github.com/google/material-design-icons/blob/master/LICENSE.
 Do not mark the asset license audit complete until the export/source is confirmed.
 
+Export located December 20, 2026:
+Downloads/IconKitchen-Output(1) matches 22 Android resource files byte-for-byte.
+Its android/play_store_512.png also matches the repository's store icon exactly.
+The export contains raster images, ios/Contents.json, and web/README.txt, but no
+saved generator settings identifying the glyph or background source. This proves
+which export was used; the owner still needs to confirm the glyph/background
+provenance. No licensing conclusion is inferred from matching image bytes.
+
 Feature graphic
 Layout and contour paths in config/release/feature-graphic.svg were created in this
 repository and use the project's Apache-2.0 license. The graphic embeds the existing

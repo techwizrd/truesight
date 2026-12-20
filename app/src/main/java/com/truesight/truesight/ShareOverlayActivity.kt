@@ -1,16 +1,9 @@
 package com.truesight.truesight
 
-import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,18 +11,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -83,6 +72,7 @@ internal fun ShareActionSheet(sharedText: String?, onFinish: () -> Unit) {
     val factory = remember(context) { ShareOverlayViewModelFactory(context) }
     val shareViewModel: ShareOverlayViewModel = viewModel(factory = factory)
     val uiState = shareViewModel.uiState
+    val reportModel: LinkReportViewModel = viewModel()
 
     LaunchedEffect(sharedText) {
         shareViewModel.onSharedText(sharedText)
@@ -96,195 +86,121 @@ internal fun ShareActionSheet(sharedText: String?, onFinish: () -> Unit) {
 
     ShareOverlaySheet(
         uiState = uiState,
-        onDismiss = shareViewModel::dismissSheet
+        onDismiss = shareViewModel::dismissSheet,
+        onReport = { reportModel.open(it, reportEnvironment(context)) }
     )
+    LinkReportDialog(model = reportModel, onOpen = { draft, body -> openLinkReport(context, draft, body) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ShareOverlaySheet(
+internal fun ShareOverlaySheet(
     uiState: ShareOverlayUiState,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onReport: (LinkReportContext) -> Unit
 ) {
-    if (!uiState.isSheetOpen) {
-        return
-    }
-
-    val context = LocalContext.current
+    if (!uiState.isSheetOpen) return
     val density = LocalDensity.current
     val screenHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val contentState = contentStateFor(uiState)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         modifier = Modifier.navigationBarsPadding()
     ) {
-        Column(
-            modifier = Modifier
-                .heightIn(max = screenHeightDp * 0.85f)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .animateContentSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Crossfade(
-                    targetState = contentState,
-                    animationSpec = tween(durationMillis = 220),
-                    label = "share-overlay-state"
-                ) { state ->
-                    when (state) {
-                        ShareSheetContentState.NoUrl -> NoUrlContent(onDismiss = onDismiss)
-                        ShareSheetContentState.Cleaning -> CleaningContent()
-                        ShareSheetContentState.Ready -> {
-                            ReadyContent(
-                                resolutionUnavailable = uiState.resolutionUnavailable,
-                                originalUrl = uiState.originalUrl ?: return@Crossfade,
-                                cleanedUrl = uiState.cleanedUrl.orEmpty(),
-                                paramsRemoved = uiState.paramsRemoved,
-                                redirectsFollowed = uiState.redirectsFollowed
-                            )
-                        }
-                    }
+        Crossfade(
+            targetState = contentState,
+            animationSpec = tween(durationMillis = 220),
+            label = "share-overlay-state"
+        ) { state ->
+            if (state == ShareSheetContentState.Ready) {
+                val original = uiState.originalUrl ?: return@Crossfade
+                val cleaned = uiState.cleanedUrl ?: return@Crossfade
+                ShareReadyResult(
+                    result = LinkReportContext(
+                        original,
+                        cleaned,
+                        uiState.paramsRemoved,
+                        uiState.redirectsFollowed,
+                        uiState.resolutionUnavailable
+                    ),
+                    maxHeight = screenHeightDp * 0.85f,
+                    onDismiss = onDismiss,
+                    onReport = onReport
+                )
+            } else {
+                Column(
+                    modifier = Modifier.heightIn(max = screenHeightDp * 0.85f)
+                        .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (state == ShareSheetContentState.NoUrl) NoUrlContent(onDismiss) else CleaningContent()
                 }
-            }
-
-            AnimatedVisibility(
-                visible = contentState == ShareSheetContentState.Ready,
-                enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
-                    expandVertically(animationSpec = tween(durationMillis = 220)),
-                exit = fadeOut(animationSpec = tween(durationMillis = 120)) +
-                    shrinkVertically(animationSpec = tween(durationMillis = 180))
-            ) {
-                val cleaned = uiState.cleanedUrl ?: return@AnimatedVisibility
-                ShareReadyActions(cleanedUrl = cleaned, onDismiss = onDismiss)
             }
         }
     }
 }
 
 @Composable
-private fun ShareReadyActions(cleanedUrl: String, onDismiss: () -> Unit) {
+private fun ShareReadyResult(
+    result: LinkReportContext,
+    maxHeight: androidx.compose.ui.unit.Dp,
+    onDismiss: () -> Unit,
+    onReport: (LinkReportContext) -> Unit
+) {
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    var actionFeedback by remember { mutableStateOf<Int?>(null) }
+    var actionFeedback by remember(result) { mutableStateOf<Int?>(null) }
     val actionsEnabled = actionFeedback == null
-
-    fun triggerAction(feedbackResId: Int, action: () -> Unit) {
-        if (!actionsEnabled) {
-            return
-        }
+    fun triggerAction(feedbackResId: Int, action: () -> Boolean) {
+        if (!actionsEnabled) return
         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-        action()
+        if (!action()) return
         actionFeedback = feedbackResId
         scope.launch {
             delay(ACTION_FEEDBACK_DURATION_MILLIS)
             onDismiss()
         }
     }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ShareActionButtonsRow(
-            enabled = actionsEnabled,
-            onShare = {
-                triggerAction(R.string.status_action_shared) {
-                    shareCleanedUrl(context, cleanedUrl)
-                }
-            },
-            onCopy = {
-                triggerAction(R.string.status_action_copied) {
-                    copyToClipboard(context, cleanedUrl)
-                }
-            },
-            onOpen = {
-                triggerAction(R.string.status_action_opened) {
-                    openCleanedUrl(context, cleanedUrl)
-                }
+    val actions = LinkResultCallbacks(
+        onShare = {
+            triggerAction(R.string.status_action_shared) { shareCleanedUrl(context, result.cleanedUrl) }
+        },
+        onCopy = {
+            triggerAction(R.string.status_action_copied) {
+                copyCleanedUrl(context, result.cleanedUrl)
+                true
             }
-        )
-        AnimatedVisibility(visible = actionFeedback != null, enter = fadeIn(), exit = fadeOut()) {
-            val actionLabelRes = actionFeedback ?: return@AnimatedVisibility
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                tonalElevation = 1.dp,
-                modifier = Modifier.testTag("share_overlay_action_feedback")
-            ) {
-                Text(
-                    text = stringResource(actionLabelRes),
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
-        }
-    }
+        },
+        onOpen = {
+            triggerAction(R.string.status_action_opened) { openCleanedUrl(context, result.cleanedUrl) }
+        },
+        onShareOriginal = {
+            triggerAction(R.string.status_action_shared) { shareOriginalUrl(context, result.originalUrl) }
+        },
+        onReport = { onReport(result) }
+    )
+    LinkResultSheetContent(
+        result = result,
+        maxHeight = maxHeight,
+        actions = actions,
+        enabled = actionsEnabled,
+        tagPrefix = "share_overlay_action_",
+        feedbackResId = actionFeedback
+    )
 }
 
-private fun contentStateFor(uiState: ShareOverlayUiState): ShareSheetContentState {
-    return when {
-        uiState.hasUrlInInput == false -> ShareSheetContentState.NoUrl
-        uiState.cleanedUrl.isNullOrBlank() -> ShareSheetContentState.Cleaning
-        else -> ShareSheetContentState.Ready
-    }
-}
-
-@Composable
-private fun ShareActionButtonsRow(
-    enabled: Boolean,
-    onShare: () -> Unit,
-    onCopy: () -> Unit,
-    onOpen: () -> Unit
-) {
-    HorizontalDivider()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Button(
-            onClick = onShare,
-            enabled = enabled,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("share_overlay_action_share")
-        ) {
-            Text(text = stringResource(R.string.share))
-        }
-        OutlinedButton(
-            onClick = onCopy,
-            enabled = enabled,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("share_overlay_action_copy")
-        ) {
-            Text(text = stringResource(R.string.copy))
-        }
-        OutlinedButton(
-            onClick = onOpen,
-            enabled = enabled,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("share_overlay_action_open")
-        ) {
-            Text(text = stringResource(R.string.open))
-        }
-    }
+private fun contentStateFor(uiState: ShareOverlayUiState): ShareSheetContentState = when {
+    uiState.hasUrlInInput == false -> ShareSheetContentState.NoUrl
+    uiState.cleanedUrl.isNullOrBlank() -> ShareSheetContentState.Cleaning
+    else -> ShareSheetContentState.Ready
 }
 
 @Composable
 private fun NoUrlContent(onDismiss: () -> Unit) {
-    Text(
-        text = stringResource(R.string.status_no_url),
-        style = MaterialTheme.typography.titleMedium
-    )
+    Text(text = stringResource(R.string.status_no_url), style = MaterialTheme.typography.titleMedium)
     Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
         Text(text = stringResource(R.string.close))
     }
@@ -292,63 +208,8 @@ private fun NoUrlContent(onDismiss: () -> Unit) {
 
 @Composable
 private fun CleaningContent() {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.status_cleaning),
-                style = MaterialTheme.typography.titleMedium
-            )
-            CircularProgressIndicator()
-        }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        Text(text = stringResource(R.string.status_cleaning), style = MaterialTheme.typography.titleMedium)
     }
 }
-
-@Composable
-private fun ReadyContent(
-    resolutionUnavailable: Boolean,
-    originalUrl: String,
-    cleanedUrl: String,
-    paramsRemoved: Int,
-    redirectsFollowed: Int
-) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = cleanedSummaryText(
-                    context = LocalContext.current,
-                    paramsRemoved = paramsRemoved,
-                    redirectsFollowed = redirectsFollowed
-                ),
-                style = MaterialTheme.typography.titleMedium
-            )
-            if (resolutionUnavailable) {
-                Text(text = stringResource(R.string.resolution_unavailable))
-            }
-            Text(
-                text = stringResource(R.string.original_url),
-                style = MaterialTheme.typography.labelLarge
-            )
-            ScrollableUrlText(
-                text = originalUrl,
-                style = MaterialTheme.typography.bodySmall
-            )
-            HorizontalDivider()
-            Text(
-                text = stringResource(R.string.cleaned_url),
-                style = MaterialTheme.typography.labelLarge
-            )
-            ScrollableUrlText(
-                text = cleanedUrl,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-    }
-}
-
-private fun copyToClipboard(context: Context, text: String) = copyCleanedUrl(context, text)

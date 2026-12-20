@@ -11,8 +11,7 @@ internal data class TrackingContext(
 ) {
     fun values(key: String): List<String> = query[key].orEmpty()
     fun has(key: String): Boolean = query.containsKey(key)
-    fun matches(key: String, others: List<String>): Boolean =
-        values(key).any { it.isNotEmpty() && it in others }
+    fun matches(key: String, others: List<String>): Boolean = values(key).any { it.isNotEmpty() && it in others }
 }
 
 /** Rules are compiled into the app. Detection evidence and removal authorization are separate. */
@@ -87,6 +86,16 @@ internal object TrackingProfiles {
     private val instagramHostTrackingKeys = setOf("igsh", "igshid", "shid")
     private val zillowHostTrackingKeys = setOf("rtoken", "mibextid")
     private val redfinHostTrackingKeys = setOf("riftinfo", "rf_source", "rf_referrer")
+    private val stubhubCampaignKeys = setOf(
+        "pcid",
+        "ps_p",
+        "ps_ev",
+        "ps_c",
+        "ps_ag",
+        "ps_ad",
+        "ps_placement",
+        "ps_knv"
+    )
     private val redditHostTrackingKeys = setOf("share_id", "rdt")
     private val mediumHostTrackingKeys = setOf("source")
 
@@ -109,6 +118,10 @@ internal object TrackingProfiles {
         Profile("instagram", instagramHostTrackingKeys, enabled = { DomainMatchers.isInstagramHost(it.parts.host) }),
         Profile("zillow", zillowHostTrackingKeys, enabled = { DomainMatchers.isZillowHost(it.parts.host) }),
         Profile("redfin", redfinHostTrackingKeys, enabled = { DomainMatchers.isRedfinHost(it.parts.host) }),
+        Profile("stubhub", stubhubCampaignKeys, enabled = { DomainMatchers.isStubHubHost(it.parts.host) }),
+        Profile("stubhub-media", setOf("media_type"), enabled = {
+            DomainMatchers.isStubHubHost(it.parts.host) && stubhubCampaignKeys.any(it::has)
+        }),
         Profile("reddit", redditHostTrackingKeys, enabled = { DomainMatchers.isRedditHost(it.parts.host) }),
         Profile("medium", mediumHostTrackingKeys, enabled = { DomainMatchers.isMediumHost(it.parts.host) }),
         Profile("amazon", amazonTrackingKeys + "ref", amazonTrackingPrefixes, enabled = {
@@ -120,15 +133,18 @@ internal object TrackingProfiles {
         Profile("shopify-discovery", SiteSoftwareProfiles.shopifyKeys, enabled = {
             SiteSoftware.SHOPIFY in it.software
         }),
+        // https://support.substack.com/hc/en-us/articles/16142857300372
+        // Only article referral attribution; subscription and token parameters remain functional.
         Profile("substack-referral", setOf("r"), enabled = {
             SiteSoftware.SUBSTACK in it.software && SiteSoftwareProfiles.isSubstackArticle(it.parts.path)
         })
     )
 
     fun shouldStrip(key: String, context: TrackingContext): Boolean {
-        if (profiles.any { profile ->
-                (key in profile.keys || profile.prefixes.any(key::startsWith)) && profile.enabled(context)
-            }) return true
+        val matched = profiles.any { profile ->
+            (key in profile.keys || profile.prefixes.any(key::startsWith)) && profile.enabled(context)
+        }
+        if (matched) return true
         if (context.policy.utmTrackingStripEnabled && isUtmLikeKey(key)) return true
         return shouldStripMatchedMetaId(key, context)
     }
@@ -138,13 +154,16 @@ internal object TrackingProfiles {
         // Conflicting duplicates are ambiguous: do not infer attribution from them.
         val source = context.values("utm_source").singleOrNull()?.lowercase()
         val medium = context.values("utm_medium").singleOrNull()?.lowercase()
-        if (source !in setOf("ig", "instagram", "fb", "facebook") ||
-            medium !in setOf("paid_social", "paid", "cpc")) return false
+        val isMetaSource = source in setOf("ig", "instagram", "fb", "facebook")
+        val isPaid = medium in setOf("paid_social", "paid", "cpc")
+        if (!isMetaSource || !isPaid) return false
         val ids = context.values(key)
         if (ids.size != 1) return false
         val attribution = if (key == "campaign_id") {
             context.values("utm_campaign") + context.values("utm_id")
-        } else context.values("utm_content")
+        } else {
+            context.values("utm_content")
+        }
         return attribution.isNotEmpty() && context.matches(key, attribution)
     }
 

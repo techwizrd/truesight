@@ -50,6 +50,9 @@ https://example.com/article?id=42
 
 From another app, share the link and choose **Truesight** in Android's app picker.
 Truesight shows the cleaned URL with **Share**, **Copy**, and **Open** actions.
+Use **More actions** to share the original link or report a cleaning problem.
+Reports can be reviewed and edited before opening a GitHub issue draft; you submit
+the issue yourself. For long reports, copy the reviewed text and paste it into GitHub.
 
 Some apps first show their own sharing menu. In X, choose **Share Post via…**
 to open Android's picker. On Samsung devices, open **More** if the initial row
@@ -171,6 +174,13 @@ article referral cleanup; identifying WordPress does not authorize deleting its
 routing or plugin parameters. Homepage classifications are cached only in memory
 and are not used offline. iOS uses shared local rules without homepage fetching.
 Read the [privacy policy](https://techwizrd.github.io/truesight/privacy.html).
+
+GitHub releases are prepared as drafts by the manual **Prepare draft release**
+workflow. It requires two independent unsigned APKs to match and verifies the
+signed APK against that rebuild before attaching installable artifacts. Run
+**Verify F-Droid reproducibility** against the draft before publishing and
+submitting the recipe to F-Droid. See [release instructions](fdroid/README.md)
+for signing setup, checks, and remaining publication gates.
 
 Android 0.1.1 is in release preparation. See [ROADMAP.md](ROADMAP.md) for
 verified changes and remaining store, signing, and device-testing gates.

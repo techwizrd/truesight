@@ -34,8 +34,7 @@ object RemoteRedirectFollower : RedirectFollower {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, CleanerPolicy>, CacheEntry>?): Boolean = size > cacheCapacity
     }
     private val softwareCache = object : LinkedHashMap<String, SoftwareCacheEntry>(cacheCapacity, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SoftwareCacheEntry>?): Boolean =
-            size > cacheCapacity
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SoftwareCacheEntry>?): Boolean = size > cacheCapacity
     }
     private val executor = ThreadPoolExecutor(
         4,
@@ -127,18 +126,21 @@ object RemoteRedirectFollower : RedirectFollower {
                 try {
                     detectSoftware(session, candidate) to false
                 } catch (_: IOException) {
-                    emptySet<SiteSoftware>() to true
+                    null to true
                 }
-            } else emptySet<SiteSoftware>() to false
+            } else {
+                null to false
+            }
             RedirectFollowResult(
                 resolved.resolvedUrl,
                 resolved.redirectCount,
                 unavailable = detection.second,
-                detectedSoftware = detection.first
+                detectedSoftware = detection.first?.software.orEmpty()
             ).also { result ->
                 synchronized(lock) {
                     if (generation == startGeneration && !session.cancelled && !result.unavailable) {
-                        cache[key] = CacheEntry(result, cacheTimeNanos() + TimeUnit.MINUTES.toNanos(10))
+                        val expiresAt = cacheTimeNanos() + TimeUnit.MINUTES.toNanos(10)
+                        cache[key] = CacheEntry(result, minOf(expiresAt, detection.first?.expiresAt ?: expiresAt))
                     }
                 }
             }
@@ -150,54 +152,20 @@ object RemoteRedirectFollower : RedirectFollower {
         }
     }
 
-    private fun detectSoftware(session: ResolutionSession, url: String): Set<SiteSoftware> {
+    private fun detectSoftware(session: ResolutionSession, url: String): SoftwareCacheEntry {
         val target = NetworkDestinationPolicy.parse(url) ?: throw IOException("Unsafe destination")
         val homepage = target.newBuilder().encodedPath("/").query(null).fragment(null).build()
         val key = homepage.toString()
         synchronized(lock) {
-            softwareCache[key]?.takeIf { it.expiresAt > cacheTimeNanos() }?.let { return it.software }
+            softwareCache[key]?.takeIf { it.expiresAt > cacheTimeNanos() }?.let { return it }
         }
-        var requestUrl = homepage
-        repeat(2) { attempt ->
-            session.request(requestUrl.toString()).use { response ->
-                if (response.code in redirectCodes) {
-                    val next = response.header("Location")?.let { response.request.url.resolve(it) }
-                        ?: throw IOException("Invalid homepage redirect")
-                    if (attempt != 0 || next.scheme != homepage.scheme || next.host != homepage.host ||
-                        next.port != homepage.port || NetworkDestinationPolicy.parse(next.toString()) == null) {
-                        throw IOException("Unsupported homepage redirect")
-                    }
-                    // A homepage redirect must not introduce tracking queries or credentials.
-                    requestUrl = next.newBuilder().query(null).fragment(null).build()
-                } else {
-                    if (!response.isSuccessful) throw IOException("Homepage unavailable")
-                    val type = response.body.contentType()
-                    if (type?.type != "text" || type.subtype != "html") throw IOException("Expected HTML")
-                    val bytes = response.body.byteStream().use { input ->
-                        val content = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(4096)
-                        while (true) {
-                            val read = input.read(buffer, 0, minOf(buffer.size, maxHomepageBytes + 1 - content.size()))
-                            if (read == -1) break
-                            content.write(buffer, 0, read)
-                            if (content.size() > maxHomepageBytes) throw IOException("Homepage too large")
-                        }
-                        content.toByteArray()
-                    }
-                    val software = SiteSoftwareProfiles.detect(String(bytes, type.charset(Charsets.UTF_8) ?: Charsets.UTF_8))
-                    synchronized(lock) {
-                        if (session.generation == generation && !session.cancelled) {
-                            softwareCache[key] = SoftwareCacheEntry(
-                                software,
-                                cacheTimeNanos() + TimeUnit.MINUTES.toNanos(10)
-                            )
-                        }
-                    }
-                    return software
-                }
-            }
+        val software = HomepageSoftwareDetector.detect(homepage) { session.request(it) }
+        val entry = SoftwareCacheEntry(software, cacheTimeNanos() + TimeUnit.MINUTES.toNanos(10))
+        synchronized(lock) {
+            if (session.generation != generation || session.cancelled) throw IOException("Detection cancelled")
+            softwareCache[key] = entry
         }
-        throw IOException("Homepage redirect limit")
+        return entry
     }
 
     private fun fetchLocation(session: ResolutionSession, url: String): String? {
@@ -222,7 +190,6 @@ object RemoteRedirectFollower : RedirectFollower {
         }
     }
 
-    private const val maxHomepageBytes = 256 * 1024
     private data class SoftwareCacheEntry(val software: Set<SiteSoftware>, val expiresAt: Long)
 
     private val redirectCodes = setOf(301, 302, 303, 307, 308)
