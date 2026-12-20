@@ -1,18 +1,18 @@
 Launcher and store icon
-The owner reports creating the existing icon with IconKitchen (https://icon.kitchen/).
-The output was already present in app/src/main/res before this release work.
-The glyph appears to be from Material Symbols; exact glyph and background provenance
-still require confirmation from the original export/project. Material Symbols are
-Apache-2.0: https://github.com/google/material-design-icons/blob/master/LICENSE.
-Do not mark the asset license audit complete until the export/source is confirmed.
+Owner-confirmed provenance, December 20, 2026:
+Glyph: Google Material Symbols `undereye`, Apache-2.0.
+https://github.com/google/material-design-icons
+Background: original composition using IconKitchen colors and its procedural
+Contour texture. No uploaded artwork was used.
+Truesight and our original composition are licensed under Apache-2.0 (LICENSE).
+Google's glyph remains attributed to Google under Apache-2.0; the upstream license
+is retained in config/release/licenses/Google-Material-Symbols-Apache-2.0.txt and
+included with the attribution in the bundled open-source notices.
 
-Export located December 20, 2026:
-Downloads/IconKitchen-Output(1) matches 22 Android resource files byte-for-byte.
-Its android/play_store_512.png also matches the repository's store icon exactly.
-The export contains raster images, ios/Contents.json, and web/README.txt, but no
-saved generator settings identifying the glyph or background source. This proves
-which export was used; the owner still needs to confirm the glyph/background
-provenance. No licensing conclusion is inferred from matching image bytes.
+The build uses exported PNGs. IconKitchen is not a build-tool or runtime dependency.
+Downloads/IconKitchen-Output(1) matches 22 Android resources and the store icon
+byte-for-byte. The owner's confirmation supplies the glyph/background provenance
+not recorded in the export's raster files.
 
 Feature graphic
 Layout and contour paths in config/release/feature-graphic.svg were created in this

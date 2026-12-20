@@ -37,8 +37,7 @@ separate milestone.
 - [x] Remove the fixed Twitter/X-to-Nitter rewrite; preserve original hosts.
 - [x] Keep iOS packaging and distribution outside the Android release scope.
 - [x] Use GitHub Issues as the public support contact for GitHub and F-Droid, as confirmed by the owner.
-- [ ] Confirm the original IconKitchen export/glyph/background provenance.
-  **Explicitly left pending by the owner.** See `config/release/asset-provenance.txt`.
+- [x] Confirm icon export, Google Material Symbols `undereye`, and original colors/Contour background; retain Google attribution/license. See `config/release/asset-provenance.txt`.
 
 ## 1. Privacy and link correctness — implemented
 
@@ -116,7 +115,7 @@ separate milestone.
   bypass, and main/version-tag deployment restrictions; set the public certificate.
 - [x] Add a local helper that privately prompts, verifies the existing key, and
   uploads environment secrets using GitHub CLI stdin.
-- [ ] Run the helper locally to upload the four signing secrets.
+- [x] Owner uploaded all four signing secrets; names and public fingerprint verified.
 - [ ] Obtain green remote CI results and test the final signed artifacts.
 - [ ] Create immutable `v0.1.1` only after final review and all release gates pass.
 
@@ -143,7 +142,7 @@ separate change with device and minified-release validation.
   pending-contact statement from the bundled policy.
 - [x] Remove the pending email placeholder, use GitHub Issues, and regenerate the hosted policy.
 - [ ] Enable Pages in repository settings, publish the policy, and verify its URL.
-- [ ] Complete the original icon provenance review before distributing its assets.
+- [x] Complete the owner-confirmed icon provenance review and retain Google attribution/license.
 - [ ] Review whether tablet screenshots are appropriate and capture any needed.
 - [ ] Finish Play Data Safety responses from the actual data flows and applicable
   user-initiated-transfer/ephemeral-processing rules. Do not infer “no data” from

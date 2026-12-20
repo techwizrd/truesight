@@ -25,7 +25,13 @@ for coordinate in coordinates:
     else:
         raise SystemExit(f'Review license for {coordinate}: {licenses}')
     lines.append(f'{coordinate} — {license_name}')
-lines += ['', 'AndroidX graphics-path includes Skia-derived native code under the BSD license reproduced below.',
+lines += ['', 'Icon attribution: Google Material Symbols undereye — Google, Apache-2.0.',
+          'https://github.com/google/material-design-icons',
+          'The background is our original IconKitchen colors/Contour composition, Apache-2.0.',
+          'The app uses exported PNGs; IconKitchen is not a build or runtime dependency.',
+          'Google Material Symbols upstream license',
+          (root / 'config/release/licenses/Google-Material-Symbols-Apache-2.0.txt').read_text(),
+          '', 'AndroidX graphics-path includes Skia-derived native code under the BSD license reproduced below.',
           'https://github.com/google/skia/blob/main/LICENSE', '', 'Apache License 2.0', (root / 'LICENSE').read_text(),
           'SLF4J license', (root / 'config/release/licenses/SLF4J-MIT.txt').read_text(),
           'Skia license', (root / 'config/release/licenses/Skia-BSD.txt').read_text()]
