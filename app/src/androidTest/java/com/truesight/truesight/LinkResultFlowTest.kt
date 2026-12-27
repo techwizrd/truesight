@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import com.truesight.truesight.ui.theme.TruesightTheme
 import org.junit.After
@@ -93,12 +94,12 @@ class LinkResultFlowTest {
         composeRule.onNodeWithText("Report a link").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         val remove = composeRule.onNodeWithText("Remove both links")
         val id = remove.fetchSemanticsNode().id
-        remove.performClick()
+        remove.performScrollTo().assertIsDisplayed().performClick()
         val status = composeRule.onNodeWithText("Links removed")
         status.assertIsNotEnabled().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
         org.junit.Assert.assertEquals(id, status.fetchSemanticsNode().id)
         composeRule.onNodeWithTag("link_report_body").performTextReplacement("https://example.com/?id=42")
-        composeRule.onNodeWithText("Remove both links").performClick()
+        remove.performScrollTo().assertIsDisplayed().performClick()
         status.assertIsNotEnabled()
     }
 
