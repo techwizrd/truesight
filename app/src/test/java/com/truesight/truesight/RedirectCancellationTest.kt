@@ -255,9 +255,43 @@ class RedirectCancellationTest {
         override fun isCanceled() = cancelled.count == 0L
     }
 
-    private class ImmediateCall(request: Request, private val location: String?) : TestCall(request) {
+    @Test fun redditKeepsTheCleanPermalinkWhenPostMetadataIsForbidden() = runBlocking {
+        val start = "https://www.reddit.com/r/example/s/abc"
+        val post = "https://www.reddit.com/r/example/comments/123/story/"
+        var lookups = 0
+        val factory = Call.Factory {
+            when {
+                it.url.toString() == start -> ImmediateCall(it, "$post?share_id=abc&utm_source=share", 301)
+                it.url.encodedPath.endsWith(".json") -> {
+                    lookups++
+                    ImmediateCall(it, null, 403)
+                }
+                else -> ImmediateCall(it, null)
+            }
+        }
+        repeat(2) {
+            val result = RemoteRedirectFollower.followCancellable(start, policy, factory)
+            assertFalse(result.unavailable)
+            assertEquals(1, result.redirectCount)
+            assertEquals(post, UrlCleaner.clean(result.resolvedUrl, policy))
+        }
+        assertEquals(2, lookups)
+    }
+
+    @Test fun redditStillReportsFailureWhenTheShortLinkItselfIsForbidden() = runBlocking {
+        val start = "https://www.reddit.com/r/example/s/blocked"
+        val result = RemoteRedirectFollower.followCancellable(start, policy, Call.Factory { ImmediateCall(it, null, 403) })
+        assertTrue(result.unavailable)
+        assertEquals(start, result.resolvedUrl)
+    }
+
+    private class ImmediateCall(
+        request: Request,
+        private val location: String?,
+        private val status: Int = if (location == null) 200 else 302
+    ) : TestCall(request) {
         override fun execute(): Response = Response.Builder().request(request()).protocol(Protocol.HTTP_1_1)
-            .code(if (location == null) 200 else 302).message("Response")
+            .code(status).message("Response")
             .apply { if (location != null) header("Location", location) }
             .body("".toResponseBody()).build()
         override fun cancel() = Unit

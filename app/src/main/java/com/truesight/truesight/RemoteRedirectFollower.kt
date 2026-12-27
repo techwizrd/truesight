@@ -122,7 +122,7 @@ object RemoteRedirectFollower : RedirectFollower {
                 url,
                 policy,
                 RemoteRedirectResolver.RedirectNetworkClient { fetchLocation(session, it) },
-                RemoteRedirectResolver.BodyFetcher { fetchBody(session, it) }
+                RemoteRedirectResolver.BodyFetcher { session.fetchPostMetadata(it) }
             )
             val candidate = UrlCleanerCore.clean(resolved.resolvedUrl, policy)
             val detection = if (SiteSoftwareProfiles.needsDetection(candidate, policy)) {
@@ -141,7 +141,7 @@ object RemoteRedirectFollower : RedirectFollower {
                 detectedSoftware = detection.first?.software.orEmpty()
             ).also { result ->
                 synchronized(lock) {
-                    if (generation == startGeneration && !session.cancelled && !result.unavailable) {
+                    if (generation == startGeneration && session.canCache && !result.unavailable) {
                         val expiresAt = cacheTimeNanos() + TimeUnit.MINUTES.toNanos(10)
                         cache[key] = CacheEntry(result, minOf(expiresAt, detection.first?.expiresAt ?: expiresAt))
                     }
@@ -210,6 +210,19 @@ object RemoteRedirectFollower : RedirectFollower {
         val generation: Long = currentGeneration(),
         private val onProgress: (ResolutionProgress) -> Unit = {}
     ) {
+        private var metadataFailed = false
+        val canCache: Boolean get() = !cancelled && !metadataFailed
+
+        // A blocked Reddit JSON endpoint must not discard a working permalink.
+        // Leave the result uncached so a later share can retry the optional lookup.
+        fun fetchPostMetadata(url: String): String? = try {
+            fetchBody(this, url)
+        } catch (error: IOException) {
+            if (cancelled) throw error
+            metadataFailed = true
+            null
+        }
+
         private var nextHop = 0
         private val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalTimeoutMs)
 

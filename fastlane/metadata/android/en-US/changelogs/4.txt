@@ -1,0 +1,1 @@
+Truesight now keeps the cleaned Reddit post link when Reddit blocks the optional lookup for an external destination. Previously, this could show an error even after the short link had resolved.
