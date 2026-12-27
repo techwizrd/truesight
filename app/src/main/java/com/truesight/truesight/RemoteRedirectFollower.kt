@@ -21,6 +21,8 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+internal data class ResolutionProgress(val host: String, val redirects: Int, val homepage: Boolean = false)
+
 /** No persistent URL storage, cookies, credentials, proxy routing, or URL logging. */
 object RemoteRedirectFollower : RedirectFollower {
     private const val maxBodyChars = 256_000
@@ -73,9 +75,10 @@ object RemoteRedirectFollower : RedirectFollower {
         url: String,
         policy: CleanerPolicy,
         callFactory: Call.Factory = client,
-        expectedGeneration: Long = currentGeneration()
+        expectedGeneration: Long = currentGeneration(),
+        onProgress: (ResolutionProgress) -> Unit = {}
     ): RedirectFollowResult = suspendCancellableCoroutine { continuation ->
-        val session = ResolutionSession(callFactory, expectedGeneration)
+        val session = ResolutionSession(callFactory, expectedGeneration, onProgress)
         try {
             val future = executor.submit {
                 val result = resolve(url, policy, session)
@@ -159,7 +162,7 @@ object RemoteRedirectFollower : RedirectFollower {
         synchronized(lock) {
             softwareCache[key]?.takeIf { it.expiresAt > cacheTimeNanos() }?.let { return it }
         }
-        val software = HomepageSoftwareDetector.detect(homepage) { session.request(it) }
+        val software = HomepageSoftwareDetector.detect(homepage) { session.request(it, homepage = true) }
         val entry = SoftwareCacheEntry(software, cacheTimeNanos() + TimeUnit.MINUTES.toNanos(10))
         synchronized(lock) {
             if (session.generation != generation || session.cancelled) throw IOException("Detection cancelled")
@@ -168,12 +171,19 @@ object RemoteRedirectFollower : RedirectFollower {
         return entry
     }
 
+    // Google serves a successful HTTP response for invalid share links.
+    // Reject only its error endpoint, before fetching or caching the page.
+    private fun isShareError(url: okhttp3.HttpUrl): Boolean {
+        val googleShare = url.host == "share.google" || url.host == "share.google.com"
+        return googleShare && url.encodedPath.trimEnd('/') == "/error"
+    }
+
     private fun fetchLocation(session: ResolutionSession, url: String): String? {
         return session.request(url).use { response ->
             if (response.code in redirectCodes) {
                 val next = response.header("Location")?.let { response.request.url.resolve(it) }
-                if (next == null || NetworkDestinationPolicy.parse(next.toString()) == null) {
-                    throw IOException("Unsafe redirect")
+                if (next == null || NetworkDestinationPolicy.parse(next.toString()) == null || isShareError(next)) {
+                    throw IOException("Invalid redirect destination")
                 }
                 next.toString()
             } else {
@@ -184,7 +194,7 @@ object RemoteRedirectFollower : RedirectFollower {
     }
 
     private fun fetchBody(session: ResolutionSession, url: String): String {
-        return session.request(url).use { response ->
+        return session.request(url, body = true).use { response ->
             if (!response.isSuccessful) throw IOException("Body unavailable")
             response.body.byteStream().use { readBodyWithLimit(it) }
         }
@@ -197,8 +207,10 @@ object RemoteRedirectFollower : RedirectFollower {
 
     private class ResolutionSession(
         private val callFactory: Call.Factory = client,
-        val generation: Long = currentGeneration()
+        val generation: Long = currentGeneration(),
+        private val onProgress: (ResolutionProgress) -> Unit = {}
     ) {
+        private var nextHop = 0
         private val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalTimeoutMs)
 
         @Volatile var cancelled = false
@@ -210,8 +222,13 @@ object RemoteRedirectFollower : RedirectFollower {
             call?.cancel()
         }
 
-        fun request(url: String): okhttp3.Response {
+        fun request(url: String, homepage: Boolean = false, body: Boolean = false): okhttp3.Response {
             val target = NetworkDestinationPolicy.parse(url) ?: throw IOException("Unsafe destination")
+            checkActive(deadline - System.nanoTime())
+            if (!body) {
+                onProgress(ResolutionProgress(target.host, nextHop, homepage))
+                if (!homepage) nextHop++
+            }
             requireDirectRoute(target.toString())
             val remaining = deadline - System.nanoTime()
             checkActive(remaining)

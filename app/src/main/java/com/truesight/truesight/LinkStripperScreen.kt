@@ -1,69 +1,64 @@
 package com.truesight.truesight
 
+import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.truesight.truesight.ui.theme.TruesightTheme
@@ -74,8 +69,6 @@ internal fun LinkStripperApp(
     sharePayload: SharePayload?
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
-    val screenHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val factory = remember(context) { CleanerViewModelFactory(context) }
     val cleanerViewModel: CleanerViewModel = viewModel(factory = factory)
     val uiState = cleanerViewModel.uiState
@@ -87,8 +80,7 @@ internal fun LinkStripperApp(
     }
 
     LaunchedEffect(sharePayload?.id) {
-        val text = sharePayload?.text ?: return@LaunchedEffect
-        cleanerViewModel.onIncomingShareText(text)
+        sharePayload?.let(cleanerViewModel::onIncomingShareText)
     }
 
     Scaffold(
@@ -113,19 +105,13 @@ internal fun LinkStripperApp(
                 when (screen) {
                     AppScreen.Cleaner -> CleanerScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel, onReport = onReport)
                     AppScreen.Settings -> SettingsScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel)
-                    AppScreen.Privacy -> InformationContent(isPrivacy = true)
-                    AppScreen.Notices -> InformationContent(isPrivacy = false)
+                    AppScreen.Privacy -> InformationContent()
+                    AppScreen.Notices -> NoticesScreen()
                 }
             }
         }
     }
 
-    CleanerActionSheet(
-        uiState = uiState,
-        maxSheetHeight = screenHeightDp * 0.85f,
-        onDismiss = cleanerViewModel::dismissActionSheet,
-        onReport = onReport
-    )
     LinkReportDialog(model = reportModel, onOpen = { draft, body -> openLinkReport(context, draft, body) })
 }
 
@@ -136,19 +122,18 @@ private fun CleanerTopBar(
     onOpenSettings: () -> Unit,
     onBackToCleaner: () -> Unit
 ) {
-    val context = LocalContext.current
-
     CenterAlignedTopAppBar(
         title = {
             Text(
+                modifier = Modifier.semantics { heading() },
                 text = if (currentScreen == AppScreen.Cleaner) {
-                    stringResourceSafe(context, R.string.app_name)
+                    stringResource(R.string.app_name)
                 } else if (currentScreen == AppScreen.Notices) {
-                    stringResourceSafe(context, R.string.open_source_notices)
+                    stringResource(R.string.open_source_notices)
                 } else if (currentScreen == AppScreen.Privacy) {
-                    stringResourceSafe(context, R.string.privacy_policy)
+                    stringResource(R.string.privacy_policy)
                 } else {
-                    stringResourceSafe(context, R.string.cleaning_preferences_title)
+                    stringResource(R.string.cleaning_preferences_title)
                 }
             )
         },
@@ -157,7 +142,12 @@ private fun CleanerTopBar(
                 IconButton(onClick = onBackToCleaner) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResourceSafe(context, R.string.cd_back_to_cleaner)
+                        contentDescription = stringResource(
+                            when {
+                                currentScreen == AppScreen.Settings -> R.string.cd_back_to_cleaner
+                                else -> R.string.back_to_settings
+                            }
+                        )
                     )
                 }
             }
@@ -167,36 +157,12 @@ private fun CleanerTopBar(
                 IconButton(onClick = onOpenSettings) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
-                        contentDescription = stringResourceSafe(context, R.string.cd_open_settings)
+                        contentDescription = stringResource(R.string.cd_open_settings)
                     )
                 }
             }
         }
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CleanerActionSheet(
-    uiState: CleanerUiState,
-    maxSheetHeight: androidx.compose.ui.unit.Dp,
-    onDismiss: () -> Unit,
-    onReport: (LinkReportContext) -> Unit
-) {
-    if (!uiState.showActionSheet || uiState.cleanedUrl.isBlank()) {
-        return
-    }
-
-    val result = uiState.linkReportContext()
-    val actions = cleanerResultActions(result, onDismiss, onReport)
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.navigationBarsPadding()
-    ) {
-        LinkResultSheetContent(result, maxSheetHeight, actions)
-    }
 }
 
 @Composable
@@ -205,199 +171,108 @@ private fun CleanerScreenContent(
     cleanerViewModel: CleanerViewModel,
     onReport: (LinkReportContext) -> Unit
 ) {
-    val context = LocalContext.current
-
-    Column(
-        modifier = Modifier
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        CleaningStatusCard(uiState = uiState, context = context)
-
-        Text(
-            text = stringResourceSafe(context, R.string.input_label),
-            style = MaterialTheme.typography.titleSmall
-        )
-
-        OutlinedTextField(
-            value = uiState.inputText,
-            onValueChange = cleanerViewModel::onInputTextChanged,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(text = stringResourceSafe(context, R.string.input_label)) },
-            placeholder = { Text(text = stringResourceSafe(context, R.string.paste_hint)) },
-            minLines = 3
-        )
-
-        Button(
-            onClick = cleanerViewModel::cleanFromCurrentInput,
-            enabled = uiState.inputText.isNotBlank() && !uiState.isCleaning,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(text = stringResourceSafe(context, R.string.clean_link))
-        }
-
-        AnimatedVisibility(
-            visible = uiState.cleanedUrl.isNotBlank(),
-            enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
-                expandVertically(animationSpec = tween(durationMillis = 220)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 120)) +
-                shrinkVertically(animationSpec = tween(durationMillis = 180))
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val result = uiState.linkReportContext()
-                val actions = cleanerResultActions(result, cleanerViewModel::dismissActionSheet, onReport)
-                ResultCard(result, actions)
-                LinkResultActions(actions)
-            }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val completed = rememberCompletedCheck(uiState.isCleaning, uiState.progress)
+    val container = if (completed == null || uiState.resolutionUnavailable) Modifier.animateContentSize() else Modifier
+    Box(Modifier.imePadding().then(container).padding(top = 12.dp)) {
+        if (uiState.cleanedUrl.isBlank()) {
+            LinkEditor(uiState, cleanerViewModel::onInputTextChanged, cleanerViewModel::cleanFromCurrentInput)
+        } else {
+            LaunchedEffect(Unit) { keyboard?.hide() }
+            val edit = { cleanerViewModel.onInputTextChanged(uiState.inputText) }
+            BackHandler(enabled = uiState.currentScreen == AppScreen.Cleaner, onBack = edit)
+            ReadyResult(
+                uiState.linkReportContext(),
+                Dp.Infinity,
+                onReport,
+                onEdit = edit,
+                completedCheck = completed,
+                online = OnlineRetry(uiState.progress, uiState.isCleaning, cleanerViewModel::retryOnlineCheck)
+            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CleaningStatusCard(uiState: CleanerUiState, context: Context) {
-    val statusContainerColor by animateColorAsState(
-        targetValue = statusChipContainerColor(uiState.status, MaterialTheme.colorScheme),
-        animationSpec = tween(durationMillis = 220),
-        label = "status-chip-container"
-    )
-    val statusLabelColor by animateColorAsState(
-        targetValue = statusChipLabelColor(uiState.status, MaterialTheme.colorScheme),
-        animationSpec = tween(durationMillis = 220),
-        label = "status-chip-label"
-    )
-    val cleaningPulse by rememberInfiniteTransition(label = "cleaning-pulse").animateFloat(
-        initialValue = 0.65f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "cleaning-alpha"
-    )
-
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .padding(12.dp)
-                .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = stringResourceSafe(context, R.string.manual_mode_hint),
-                style = MaterialTheme.typography.bodyMedium
-            )
-            AssistChip(
-                onClick = {},
-                enabled = false,
-                colors = AssistChipDefaults.assistChipColors(
-                    disabledContainerColor = statusContainerColor,
-                    disabledLabelColor = statusLabelColor
-                ),
-                label = {
-                    Crossfade(
-                        targetState = uiState.status,
-                        animationSpec = tween(durationMillis = 160),
-                        label = "status-chip"
-                    ) { status ->
-                        Text(
-                            text = statusTextFor(context, status),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+private fun LinkEditor(state: CleanerUiState, change: (String) -> Unit, clean: () -> Unit) {
+    val context = LocalContext.current
+    val focus = remember { FocusRequester() }
+    var pasteFailed by remember { mutableStateOf(false) }
+    val error = when {
+        pasteFailed -> R.string.empty_clipboard
+        state.status == CleanerStatus.NoUrl -> R.string.status_no_url
+        else -> null
+    }
+    val message = error?.let { stringResource(it) }
+    LaunchedEffect(state.status) {
+        if (state.status == CleanerStatus.NoUrl) focus.requestFocus()
+    }
+    Column(
+        Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(stringResource(R.string.clean_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.manual_mode_hint), style = MaterialTheme.typography.bodyMedium)
+        TextField(
+            value = state.inputText,
+            onValueChange = {
+                pasteFailed = false
+                change(it)
+            },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("link_input").semantics {
+                if (message != null) error(message)
+            },
+            label = { Text(stringResource(R.string.link_input)) },
+            placeholder = { Text("https://") },
+            minLines = 3,
+            maxLines = 7,
+            shape = MaterialTheme.shapes.large,
+            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+            isError = error != null,
+            trailingIcon = {
+                if (state.inputText.isNotEmpty()) {
+                    IconButton(onClick = {
+                        pasteFailed = false
+                        change("")
+                        focus.requestFocus()
+                    }) { Icon(Icons.Default.Close, stringResource(R.string.clear_link)) }
                 }
-            )
-            if (uiState.isCleaning) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(cleaningPulse)
-                )
-                Text(
-                    text = stringResourceSafe(context, R.string.status_cleaning),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
+        )
+        if (message != null) {
+            Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
         }
-    }
-}
-
-@Composable
-private fun SettingsScreenContent(
-    uiState: CleanerUiState,
-    cleanerViewModel: CleanerViewModel
-) {
-    Column(
-        modifier = Modifier
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        OutlinedButton(onClick = cleanerViewModel::openPrivacy, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.privacy_policy))
-        }
-        OutlinedButton(onClick = cleanerViewModel::openNotices, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.open_source_notices))
-        }
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = {
+                val text = clipboardText(context)
+                pasteFailed = text.isNullOrBlank()
+                if (!text.isNullOrBlank()) change(text)
+            }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Icon(painterResource(R.drawable.ic_paste), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(android.R.string.paste))
+            }
+            Button(
+                onClick = clean,
+                enabled = state.inputText.isNotBlank() && !state.isCleaning,
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                CleaningPreferencesCard(
-                    policy = uiState.policy,
-                    onPolicyChanged = cleanerViewModel::onPolicyChanged
-                )
+                Text(stringResource(R.string.clean_link))
             }
         }
-    }
-}
-
-@Composable
-private fun ResultCard(result: LinkReportContext, actions: LinkResultCallbacks) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            LinkResultHeader(result, actions)
-            LinkResultComparison(result)
+        if (state.isCleaning) {
+            ResolutionStatus(state.progress, onCancel = { change(state.inputText) })
         }
     }
 }
 
-@Composable
-private fun cleanerResultActions(
-    result: LinkReportContext,
-    onClose: () -> Unit,
-    onReport: (LinkReportContext) -> Unit
-): LinkResultCallbacks {
-    val context = LocalContext.current
-    val hapticFeedback = LocalHapticFeedback.current
-    fun vibrate() = hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-    return LinkResultCallbacks(
-        onShare = {
-            vibrate()
-            if (shareCleanedUrl(context, result.cleanedUrl, launchAsNewTask = true)) onClose()
-        },
-        onCopy = {
-            vibrate()
-            copyCleanedUrl(context, result.cleanedUrl)
-            onClose()
-        },
-        onOpen = {
-            vibrate()
-            openCleanedUrl(context, result.cleanedUrl, launchAsNewTask = true)
-            onClose()
-        },
-        onShareOriginal = {
-            vibrate()
-            if (shareOriginalUrl(context, result.originalUrl, launchAsNewTask = true)) onClose()
-        },
-        onReport = { onReport(result) }
-    )
+private fun clipboardText(context: Context): String? = try {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+} catch (_: SecurityException) {
+    null
 }
 
 private fun CleanerUiState.linkReportContext() = LinkReportContext(
@@ -417,337 +292,18 @@ private fun LinkStripperPreview() {
 }
 
 @Composable
-private fun CleaningPreferencesCard(
-    policy: CleanerPolicy,
-    onPolicyChanged: (CleanerPolicy) -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        SettingsToggleRow(
-            labelResId = R.string.setting_remote_resolution,
-            checked = policy.remoteResolutionEnabled,
-            onCheckedChange = { onPolicyChanged(policy.copy(remoteResolutionEnabled = it)) }
-        )
-        Text(
-            text = stringResource(R.string.setting_remote_resolution_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        HorizontalDivider()
-        domainPolicySections.forEachIndexed { index, section ->
-            DomainSettingsSection(
-                titleResId = section.titleResId,
-                redirectEnabled = section.redirectEnabled(policy),
-                stripEnabled = section.stripEnabled(policy),
-                onRedirectChanged = { enabled -> onPolicyChanged(section.updateRedirect(policy, enabled)) },
-                onStripChanged = { enabled -> onPolicyChanged(section.updateStrip(policy, enabled)) }
-            )
-            if (section.showAmazonAffiliateToggle) {
-                SettingsToggleRow(
-                    labelResId = R.string.setting_remove_amazon_affiliate_tag,
-                    checked = policy.amazonRemoveAffiliateTagEnabled,
-                    onCheckedChange = { enabled ->
-                        onPolicyChanged(policy.copy(amazonRemoveAffiliateTagEnabled = enabled))
-                    }
-                )
-            }
-            if (index != domainPolicySections.lastIndex) {
-                HorizontalDivider()
-            }
-        }
-        HorizontalDivider()
-        Text(
-            text = stringResource(R.string.settings_general_tracking_title),
-            style = MaterialTheme.typography.titleSmall
-        )
-        SettingsToggleRow(
-            labelResId = R.string.setting_strip_utm,
-            checked = policy.utmTrackingStripEnabled,
-            onCheckedChange = { onPolicyChanged(policy.copy(utmTrackingStripEnabled = it)) }
-        )
-        Text(
-            text = stringResource(R.string.setting_strip_utm_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        HorizontalDivider()
-        Text(
-            text = stringResource(R.string.settings_ad_tracking_title),
-            style = MaterialTheme.typography.titleSmall
-        )
-        adVendorSections.forEach { section ->
-            AdVendorSettingsSection(titleResId = section.titleResId) {
-                SettingsToggleRow(
-                    labelResId = section.toggleResId,
-                    checked = section.isEnabled(policy.adTracking),
-                    onCheckedChange = { enabled ->
-                        onPolicyChanged(
-                            policy.copy(
-                                adTracking = section.update(policy.adTracking, enabled)
-                            )
-                        )
-                    }
-                )
-                if (section.extraToggle != null) {
-                    SettingsToggleRow(
-                        labelResId = section.extraToggle.labelResId,
-                        checked = section.extraToggle.isEnabled(policy.adTracking),
-                        enabled = section.extraToggle.enabled(policy.adTracking),
-                        onCheckedChange = { enabled ->
-                            onPolicyChanged(
-                                policy.copy(
-                                    adTracking = section.extraToggle.update(policy.adTracking, enabled)
-                                )
-                            )
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdVendorSettingsSection(
-    titleResId: Int,
-    content: @Composable () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(titleResId),
-            style = MaterialTheme.typography.labelLarge
-        )
-        content()
-    }
-}
-
-@Composable
-private fun DomainSettingsSection(
-    titleResId: Int,
-    redirectEnabled: Boolean,
-    stripEnabled: Boolean,
-    onRedirectChanged: (Boolean) -> Unit,
-    onStripChanged: (Boolean) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(titleResId),
-            style = MaterialTheme.typography.labelLarge
-        )
-        SettingsToggleRow(
-            labelResId = R.string.setting_follow_redirects,
-            checked = redirectEnabled,
-            onCheckedChange = onRedirectChanged
-        )
-        SettingsToggleRow(
-            labelResId = R.string.setting_strip_parameters,
-            checked = stripEnabled,
-            onCheckedChange = onStripChanged
-        )
-    }
-}
-
-@Composable
-internal fun SettingsToggleRow(
-    labelResId: Int,
-    checked: Boolean,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = onCheckedChange
-            )
-            .heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = stringResource(labelResId),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f).padding(end = 12.dp)
-        )
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = null
-        )
-    }
-}
-
-private data class DomainPolicySection(
-    val titleResId: Int,
-    val redirectEnabled: (CleanerPolicy) -> Boolean,
-    val stripEnabled: (CleanerPolicy) -> Boolean,
-    val updateRedirect: (CleanerPolicy, Boolean) -> CleanerPolicy,
-    val updateStrip: (CleanerPolicy, Boolean) -> CleanerPolicy,
-    val showAmazonAffiliateToggle: Boolean = false
-)
-
-private data class AdVendorSection(
-    val titleResId: Int,
-    val toggleResId: Int,
-    val isEnabled: (AdTrackingPolicy) -> Boolean,
-    val update: (AdTrackingPolicy, Boolean) -> AdTrackingPolicy,
-    val extraToggle: AdVendorExtraToggle? = null
-)
-
-private data class AdVendorExtraToggle(
-    val labelResId: Int,
-    val isEnabled: (AdTrackingPolicy) -> Boolean,
-    val enabled: (AdTrackingPolicy) -> Boolean,
-    val update: (AdTrackingPolicy, Boolean) -> AdTrackingPolicy
-)
-
-private val domainPolicySections = listOf(
-    DomainPolicySection(
-        titleResId = R.string.domain_google_share,
-        redirectEnabled = { it.googleShareRedirectEnabled },
-        stripEnabled = { it.googleShareStripEnabled },
-        updateRedirect = { policy, enabled -> policy.copy(googleShareRedirectEnabled = enabled) },
-        updateStrip = { policy, enabled -> policy.copy(googleShareStripEnabled = enabled) }
-    ),
-    DomainPolicySection(
-        titleResId = R.string.domain_reddit,
-        redirectEnabled = { it.redditRedirectEnabled },
-        stripEnabled = { it.redditStripEnabled },
-        updateRedirect = { policy, enabled -> policy.copy(redditRedirectEnabled = enabled) },
-        updateStrip = { policy, enabled -> policy.copy(redditStripEnabled = enabled) }
-    ),
-    DomainPolicySection(
-        titleResId = R.string.domain_amazon,
-        redirectEnabled = { it.amazonRedirectEnabled },
-        stripEnabled = { it.amazonStripEnabled },
-        updateRedirect = { policy, enabled -> policy.copy(amazonRedirectEnabled = enabled) },
-        updateStrip = { policy, enabled -> policy.copy(amazonStripEnabled = enabled) },
-        showAmazonAffiliateToggle = true
-    ),
-    DomainPolicySection(
-        titleResId = R.string.domain_instagram,
-        redirectEnabled = { it.instagramRedirectEnabled },
-        stripEnabled = { it.instagramStripEnabled },
-        updateRedirect = { policy, enabled -> policy.copy(instagramRedirectEnabled = enabled) },
-        updateStrip = { policy, enabled -> policy.copy(instagramStripEnabled = enabled) }
-    ),
-    DomainPolicySection(
-        titleResId = R.string.domain_amp_cache,
-        redirectEnabled = { it.ampCacheRedirectEnabled },
-        stripEnabled = { it.ampCacheStripEnabled },
-        updateRedirect = { policy, enabled -> policy.copy(ampCacheRedirectEnabled = enabled) },
-        updateStrip = { policy, enabled -> policy.copy(ampCacheStripEnabled = enabled) }
-    )
-)
-
-private val adVendorSections = listOf(
-    AdVendorSection(
-        titleResId = R.string.vendor_google_ads,
-        toggleResId = R.string.setting_strip_google_ads,
-        isEnabled = { it.googleEnabled },
-        update = { adTracking, enabled -> adTracking.copy(googleEnabled = enabled) },
-        extraToggle = AdVendorExtraToggle(
-            labelResId = R.string.setting_aggressive_google_ads_stripping,
-            isEnabled = { it.googleAggressiveEnabled },
-            enabled = { it.googleEnabled },
-            update = { adTracking, enabled -> adTracking.copy(googleAggressiveEnabled = enabled) }
-        )
-    ),
-    AdVendorSection(
-        titleResId = R.string.vendor_meta_ads,
-        toggleResId = R.string.setting_strip_meta_ads,
-        isEnabled = { it.metaEnabled },
-        update = { adTracking, enabled -> adTracking.copy(metaEnabled = enabled) }
-    ),
-    AdVendorSection(
-        titleResId = R.string.vendor_microsoft_ads,
-        toggleResId = R.string.setting_strip_microsoft_ads,
-        isEnabled = { it.microsoftEnabled },
-        update = { adTracking, enabled -> adTracking.copy(microsoftEnabled = enabled) }
-    ),
-    AdVendorSection(
-        titleResId = R.string.vendor_tiktok_ads,
-        toggleResId = R.string.setting_strip_tiktok_ads,
-        isEnabled = { it.tiktokEnabled },
-        update = { adTracking, enabled -> adTracking.copy(tiktokEnabled = enabled) }
-    ),
-    AdVendorSection(
-        titleResId = R.string.vendor_twitter_ads,
-        toggleResId = R.string.setting_strip_twitter_ads,
-        isEnabled = { it.twitterEnabled },
-        update = { adTracking, enabled -> adTracking.copy(twitterEnabled = enabled) }
-    ),
-    AdVendorSection(
-        titleResId = R.string.vendor_linkedin_ads,
-        toggleResId = R.string.setting_strip_linkedin_ads,
-        isEnabled = { it.linkedInEnabled },
-        update = { adTracking, enabled -> adTracking.copy(linkedInEnabled = enabled) }
-    ),
-    AdVendorSection(
-        titleResId = R.string.vendor_pinterest_ads,
-        toggleResId = R.string.setting_strip_pinterest_ads,
-        isEnabled = { it.pinterestEnabled },
-        update = { adTracking, enabled -> adTracking.copy(pinterestEnabled = enabled) }
-    ),
-    AdVendorSection(
-        titleResId = R.string.vendor_snapchat_ads,
-        toggleResId = R.string.setting_strip_snapchat_ads,
-        isEnabled = { it.snapchatEnabled },
-        update = { adTracking, enabled -> adTracking.copy(snapchatEnabled = enabled) }
-    )
-)
-
-private fun statusTextFor(context: Context, status: CleanerStatus): String {
-    return when (status) {
-        CleanerStatus.ManualHint -> context.getString(R.string.manual_mode_hint)
-        CleanerStatus.NoUrl -> context.getString(R.string.status_no_url)
-        CleanerStatus.AlreadyClean -> context.getString(R.string.status_already_clean)
-        CleanerStatus.Cleaned -> context.getString(R.string.status_cleaned)
-    }
-}
-
-private fun statusChipContainerColor(status: CleanerStatus, colorScheme: ColorScheme) = when (status) {
-    CleanerStatus.ManualHint -> colorScheme.surfaceContainerHighest
-    CleanerStatus.NoUrl -> colorScheme.errorContainer
-    CleanerStatus.AlreadyClean -> colorScheme.secondaryContainer
-    CleanerStatus.Cleaned -> colorScheme.primaryContainer
-}
-
-private fun statusChipLabelColor(status: CleanerStatus, colorScheme: ColorScheme) = when (status) {
-    CleanerStatus.ManualHint -> colorScheme.onSurfaceVariant
-    CleanerStatus.NoUrl -> colorScheme.onErrorContainer
-    CleanerStatus.AlreadyClean -> colorScheme.onSecondaryContainer
-    CleanerStatus.Cleaned -> colorScheme.onPrimaryContainer
-}
-
-private fun stringResourceSafe(context: Context, resId: Int, vararg formatArgs: Any): String {
-    return if (formatArgs.isEmpty()) {
-        context.getString(resId)
-    } else {
-        context.getString(resId, *formatArgs)
-    }
-}
-
-@Composable
-private fun InformationContent(isPrivacy: Boolean) {
+private fun InformationContent() {
     val context = LocalContext.current
-    val policy = remember(context, isPrivacy) {
-        context.assets.open(if (isPrivacy) "privacy.txt" else "notices.txt").bufferedReader().use { it.readText() }
+    val policy = remember(context) {
+        context.assets.open("privacy.txt").bufferedReader().use { it.readText() }
     }
     Column(
         modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(policy, style = MaterialTheme.typography.bodyMedium)
-        if (isPrivacy) {
-            OutlinedButton(onClick = { openCleanedUrl(context, "https://techwizrd.github.io/truesight/privacy.html") }) {
-                Text(stringResource(R.string.view_policy_online))
-            }
+        OutlinedButton(onClick = { openCleanedUrl(context, "https://techwizrd.github.io/truesight/privacy.html") }) {
+            Text(stringResource(R.string.view_policy_online))
         }
     }
 }

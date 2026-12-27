@@ -5,5 +5,12 @@ internal data class LinkResultCallbacks(
     val onCopy: () -> Unit,
     val onOpen: () -> Unit,
     val onShareOriginal: () -> Unit,
-    val onReport: () -> Unit
+    val onReport: () -> Unit,
+    val progress: ResolutionProgress? = null,
+    val cancel: (() -> Unit)? = null,
+    val retrying: Boolean = false,
+    val onRetry: () -> Unit = {},
+    val completedCheck: String? = null
 )
+
+internal data class OnlineRetry(val progress: ResolutionProgress?, val active: Boolean, val retry: () -> Unit)

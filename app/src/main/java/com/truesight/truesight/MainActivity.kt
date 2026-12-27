@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        updateSharePayload(intent)
+        updateSharePayload(intent, savedInstanceState?.getLong("share_id"))
         enableEdgeToEdge()
         setContent {
             TruesightTheme {
@@ -30,9 +30,14 @@ class MainActivity : ComponentActivity() {
         updateSharePayload(intent)
     }
 
-    private fun updateSharePayload(intent: Intent?) {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        sharePayload?.let { outState.putLong("share_id", it.id) }
+    }
+
+    private fun updateSharePayload(intent: Intent?, requestId: Long? = null) {
         val sharedText = extractSharedText(intent)
-        sharePayload = sharedText?.let { SharePayload(id = System.nanoTime(), text = it) }
+        sharePayload = sharedText?.let { SharePayload(id = requestId ?: System.nanoTime(), text = it) }
     }
 }
 

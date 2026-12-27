@@ -71,6 +71,28 @@ class RedirectCancellationTest {
         assertTrue(secondCancelled.await(1, TimeUnit.SECONDS))
     }
 
+    @Test fun googleShareErrorKeepsLocalLinkAndAllowsRetry() = runBlocking {
+        val local = "https://share.google/missing?id=42"
+        val requested = mutableListOf<String>()
+        val failure = Call.Factory {
+            requested += it.url.toString()
+            ImmediateCall(it, "https://share.google/error?reason=expired")
+        }
+        val failed = RemoteRedirectFollower.followCancellable(local, policy, failure)
+        assertTrue(failed.unavailable)
+        assertEquals(local, failed.resolvedUrl)
+        assertEquals(0, failed.redirectCount)
+        assertEquals(listOf(local), requested)
+
+        val success = Call.Factory {
+            ImmediateCall(it, if (it.url.host == "share.google") "https://example.com/error" else null)
+        }
+        val retried = RemoteRedirectFollower.followCancellable(local, policy, success)
+        assertFalse(retried.unavailable)
+        assertEquals("https://example.com/error", retried.resolvedUrl)
+        assertEquals(1, retried.redirectCount)
+    }
+
     @Test fun rejectsPrivateRedirectWithoutCreatingASecondCall() = runBlocking {
         val requested = mutableListOf<String>()
         val result = RemoteRedirectFollower.followCancellable(
@@ -83,6 +105,29 @@ class RedirectCancellationTest {
         )
         assertTrue(result.unavailable)
         assertEquals(listOf("https://amzn.to/private"), requested)
+    }
+
+    @Test fun progressTracksEachRequestWithoutQueryOrPathAndSkipsCacheHits() = runBlocking {
+        val events = mutableListOf<ResolutionProgress>()
+        val factory = Call.Factory {
+            val location = when (it.url.host) {
+                "share.google.com" -> "https://redirect.example/path?token=private"
+                "redirect.example" -> "https://example.com/story"
+                else -> null
+            }
+            ImmediateCall(it, location)
+        }
+        repeat(2) {
+            RemoteRedirectFollower.followCancellable("https://share.google.com/private", policy, factory, onProgress = { events += it })
+        }
+        assertEquals(
+            listOf(
+                ResolutionProgress("share.google.com", 0),
+                ResolutionProgress("redirect.example", 1),
+                ResolutionProgress("example.com", 2)
+            ),
+            events
+        )
     }
 
     @Test fun reachesTerminalDestinationAndCachesOnlySuccess() = runBlocking {

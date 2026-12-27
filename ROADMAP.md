@@ -1,11 +1,11 @@
 # Truesight Roadmap
 
-Android 0.1.1 is being prepared for F-Droid and Google Play. The product priorities
+Android 0.1.2 is being prepared for F-Droid and Google Play. The product priorities
 are privacy by default, fast local cleaning, understandable controls, and useful
 links that retain their access and application semantics. iOS distribution is a
 separate milestone.
 
-## Current verification (2026-10-17)
+## Verification baseline (2026-10-17)
 
 - Strict Gradle dependency verification, lint, 17 Android unit tests, 45 shared
   unit tests, release APK assembly, and release AAB assembly pass locally.

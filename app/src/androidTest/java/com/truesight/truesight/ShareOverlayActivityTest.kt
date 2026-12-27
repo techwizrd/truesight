@@ -60,7 +60,7 @@ class ShareOverlayActivityTest {
     }
 
     @Test
-    fun tappingActionDismissesSheetAfterDelay() {
+    fun copyDismissesSheetWithoutDelay() {
         composeRule.setContent {
             TruesightTheme {
                 ShareActionSheet(sharedText = longTrackedUrl(), onFinish = {})
@@ -76,7 +76,7 @@ class ShareOverlayActivityTest {
 
         composeRule.onNodeWithTag("share_overlay_action_copy").performClick()
 
-        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.mainClock.advanceTimeBy(80)
         composeRule.waitForIdle()
 
         composeRule.onAllNodesWithTag("share_overlay_action_share").assertCountEquals(0)

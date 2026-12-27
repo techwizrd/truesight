@@ -182,7 +182,7 @@ signed APK against that rebuild before attaching installable artifacts. Run
 submitting the recipe to F-Droid. See [release instructions](fdroid/README.md)
 for signing setup, checks, and remaining publication gates.
 
-Android 0.1.1 is in release preparation. See [ROADMAP.md](ROADMAP.md) for
+Android 0.1.2 is in release preparation. See [ROADMAP.md](ROADMAP.md) for
 verified changes and remaining store, signing, and device-testing gates.
 
 ## License

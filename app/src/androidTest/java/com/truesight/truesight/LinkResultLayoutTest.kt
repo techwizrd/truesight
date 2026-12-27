@@ -19,6 +19,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import com.truesight.truesight.ui.theme.TruesightTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -82,16 +86,105 @@ class LinkResultLayoutTest {
                 }
             }
         }
+        composeRule.onNodeWithText("Compare with original").performScrollTo().performClick()
         for (darkTheme in listOf(false, true)) {
             composeRule.runOnIdle { dark = darkTheme }
             composeRule.onNodeWithContentDescription("More actions").assertIsDisplayed()
             composeRule.onNodeWithTag("result_original_url").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText(original).assertExists()
+            onView(withText(original)).check(matches(isDisplayed()))
             composeRule.onNodeWithTag("result_cleaned_url").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("cleaner_action_share").assertIsDisplayed()
             composeRule.onNodeWithTag("cleaner_action_copy").assertIsDisplayed()
             composeRule.onNodeWithTag("cleaner_action_open").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun shortLandscapeWindowKeepsDestinationAndActionsReachableAtDoubleTextSize() {
+        val result = LinkReportContext("https://example.com/?utm_source=ad", "https://example.com/", 1, 0, false)
+        composeRule.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, 2f)) {
+                TruesightTheme { LinkResultSheetContent(result, 200.dp, actions, onEdit = {}) }
+            }
+        }
+        composeRule.onNodeWithTag("result_cleaned_url").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Edit link").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("cleaner_action_copy").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun wrappedActionsLeaveRoomForTheWholeDestinationAtDoubleTextSize() {
+        val result = LinkReportContext("https://example.com/story?utm_source=ad&id=42", "https://example.com/story?id=42", 1, 0, false)
+        composeRule.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, 2f)) {
+                TruesightTheme {
+                    Box(Modifier.width(280.dp)) {
+                        LinkResultSheetContent(result, 420.dp, actions, onEdit = {})
+                    }
+                }
+            }
+        }
+        onView(withText(result.cleanedUrl)).check(matches(androidx.test.espresso.matcher.ViewMatchers.isCompletelyDisplayed()))
+        composeRule.onNodeWithText("Compare with original").performScrollTo().performClick()
+        composeRule.onNodeWithTag("result_original_url").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Edit link").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun retryPreservesLocalActionsUntilChecksSucceed() {
+        var state by mutableStateOf(
+            ShareOverlayUiState(
+                originalUrl = "https://example.com/?utm_source=ad",
+                cleanedUrl = "https://example.com/",
+                paramsRemoved = 1,
+                hasUrlInInput = true,
+                resolutionUnavailable = true
+            )
+        )
+        composeRule.setContent {
+            TruesightTheme {
+                ShareOverlaySheet(
+                    state,
+                    onRetry = { state = state.copy(retrying = true) },
+                    onDismiss = {},
+                    onReport = {}
+                )
+            }
+        }
+        val retry = composeRule.onNodeWithContentDescription("Retry online check")
+        composeRule.onNodeWithText("Cleaned locally").assertIsDisplayed()
+        retry.performClick()
+        retry.assertDoesNotExist()
+        composeRule.onNodeWithTag("retry_progress").assertIsDisplayed()
+        composeRule.onNodeWithTag("share_overlay_action_copy").assertIsDisplayed()
+        onView(withText("https://example.com/")).check(matches(isDisplayed()))
+        composeRule.runOnIdle { state = state.copy(retrying = false) }
+        retry.assertIsDisplayed().performClick()
+        composeRule.runOnIdle { state = state.copy(retrying = false, resolutionUnavailable = false) }
+        retry.assertDoesNotExist()
+        composeRule.onNodeWithTag("retry_progress").assertDoesNotExist()
+        composeRule.onNodeWithText("Cleaned locally").assertDoesNotExist()
+    }
+
+    @Test
+    fun redirectsUpdateOneSheetAndCancelRemainsAvailable() {
+        var state by mutableStateOf(ShareOverlayUiState(hasUrlInInput = true, progress = ResolutionProgress("share.google.com", 0)))
+        var cancelled = false
+        composeRule.setContent {
+            TruesightTheme { ShareOverlaySheet(state, onDismiss = { cancelled = true }, onReport = {}) }
+        }
+        composeRule.onNodeWithText("Following share.google.com").assertIsDisplayed()
+        val spinner = composeRule.onNodeWithTag("retry_progress")
+        val id = spinner.fetchSemanticsNode().id
+        listOf("redirect.example", "example.com").forEachIndexed { index, host ->
+            composeRule.runOnIdle { state = state.copy(progress = ResolutionProgress(host, index + 1)) }
+            composeRule.onNodeWithText("Redirect ${index + 1} · $host").assertIsDisplayed()
+            assertEquals(id, spinner.fetchSemanticsNode().id)
+        }
+        composeRule.onNodeWithContentDescription("Cancel").performClick()
+        composeRule.runOnIdle { assertTrue(cancelled) }
     }
 
     @Test

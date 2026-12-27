@@ -32,10 +32,10 @@ internal data class CleanerUiState(
     val cleanedUrl: String = "",
     val paramsRemoved: Int = 0,
     val redirectsFollowed: Int = 0,
-    val showActionSheet: Boolean = false,
     val policy: CleanerPolicy = CleanerPolicy(),
     val currentScreen: AppScreen = AppScreen.Cleaner,
     val isCleaning: Boolean = false,
+    val progress: ResolutionProgress? = null,
     val resolutionUnavailable: Boolean = false
 )
 
@@ -51,16 +51,27 @@ internal class CleanerViewModel(
         private set
 
     fun onInputTextChanged(input: String) {
-        uiState = uiState.copy(inputText = input)
+        requestTracker.nextRequestId()
+        cleaningJob?.cancel()
+        uiState = CleanerUiState(inputText = input, policy = uiState.policy, currentScreen = uiState.currentScreen)
     }
 
-    fun onIncomingShareText(text: String) {
-        uiState = uiState.copy(inputText = text)
-        cleanFirstUrlFromText(text)
+    private var lastShareId: Long? = null
+
+    fun onIncomingShareText(payload: SharePayload) {
+        if (payload.id == lastShareId) return
+        lastShareId = payload.id
+        onInputTextChanged(payload.text)
+        cleanFirstUrlFromText(payload.text)
     }
 
     fun cleanFromCurrentInput() {
         cleanFirstUrlFromText(uiState.inputText)
+    }
+
+    fun retryOnlineCheck() {
+        if (uiState.isCleaning || !uiState.resolutionUnavailable || !settingsStore.loadPolicy().remoteResolutionEnabled) return
+        cleanFirstUrlFromText(uiState.originalUrl)
     }
 
     fun openSettings() {
@@ -79,15 +90,11 @@ internal class CleanerViewModel(
         uiState = uiState.copy(currentScreen = if (uiState.currentScreen == AppScreen.Privacy || uiState.currentScreen == AppScreen.Notices) AppScreen.Settings else AppScreen.Cleaner)
     }
 
-    fun dismissActionSheet() {
-        uiState = uiState.copy(showActionSheet = false)
-    }
-
     fun onPolicyChanged(updatedPolicy: CleanerPolicy) {
         requestTracker.nextRequestId()
         cleaningJob?.cancel()
         settingsStore.savePolicy(updatedPolicy)
-        uiState = uiState.copy(policy = updatedPolicy, isCleaning = false)
+        uiState = CleanerUiState(uiState.inputText, policy = updatedPolicy, currentScreen = uiState.currentScreen)
     }
 
     private fun cleanFirstUrlFromText(sourceText: String) {
@@ -96,9 +103,8 @@ internal class CleanerViewModel(
         cleaningJob = viewModelScope.launch {
             uiState = uiState.copy(
                 isCleaning = true,
-                policy = settingsStore.loadPolicy(),
-                showActionSheet = false,
-                resolutionUnavailable = false
+                progress = null,
+                policy = settingsStore.loadPolicy()
             )
             val firstUrl = UrlExtractor.extractFirstUrl(sourceText)
             if (firstUrl == null) {
@@ -113,7 +119,13 @@ internal class CleanerViewModel(
                 return@launch
             }
 
-            val cleanResult = UrlCleaner.cleanWithResolvedRedirectsWithStats(firstUrl, uiState.policy)
+            val cleanResult = UrlCleaner.cleanWithResolvedRedirectsWithStats(firstUrl, uiState.policy) { progress ->
+                viewModelScope.launch {
+                    if (requestTracker.isLatest(requestId) && uiState.isCleaning) {
+                        uiState = uiState.copy(progress = progress)
+                    }
+                }
+            }
             if (requestTracker.isLatest(requestId)) {
                 uiState = uiState.copy(
                     originalUrl = firstUrl,
@@ -125,8 +137,8 @@ internal class CleanerViewModel(
                     } else {
                         CleanerStatus.Cleaned
                     },
-                    showActionSheet = true,
                     isCleaning = false,
+                    progress = uiState.progress.takeIf { cleanResult.resolutionUnavailable },
                     resolutionUnavailable = cleanResult.resolutionUnavailable
                 )
             }

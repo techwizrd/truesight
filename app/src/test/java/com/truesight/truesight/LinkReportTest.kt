@@ -9,6 +9,27 @@ import org.junit.Test
 
 class LinkReportTest {
     @Test
+    fun removingLinksPreservesEditsAndClearsOverlappingUrls() {
+        val model = LinkReportViewModel()
+        model.open(LinkReportContext("https://example.com/?utm_source=ad", "https://example.com/", 1, 0, false), LinkReportEnvironment(null, "16"))
+        model.edit("My notes\n" + model.body)
+        model.removeLinks()
+        assertTrue(model.edited)
+        assertTrue(model.body!!.startsWith("My notes"))
+        assertFalse(model.body!!.contains("example.com"))
+        assertFalse(model.body!!.contains("utm_source"))
+        assertFalse(model.hasLinks)
+        assertTrue(model.linksRemoved)
+        model.edit(model.body + "https://example.com/")
+        assertFalse(model.linksRemoved)
+        assertTrue(model.hasLinks)
+        model.removeLinks()
+        model.dismiss()
+        assertFalse(model.linksRemoved)
+        assertFalse(model.edited)
+    }
+
+    @Test
     fun reportContainsOriginalCleanedAndOutcomeWithoutDroppingUrlBytes() {
         val result = LinkReportContext("https://example.com/?utm_source=ad&x=a%2Bb#fragment", "https://example.com/?x=a%2Bb#fragment", 1, 2, true)
         val body = formatLinkReport(result, LinkReportEnvironment("0.1.1 (2)", "16 (API 36)"))

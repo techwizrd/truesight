@@ -37,7 +37,13 @@ object UrlCleaner {
         return cleanWithResolvedRedirectsWithStats(url, policy).cleanedUrl
     }
 
-    suspend fun cleanWithResolvedRedirectsWithStats(url: String, policy: CleanerPolicy): CleanedLinkResult {
+    suspend fun cleanWithResolvedRedirectsWithStats(url: String, policy: CleanerPolicy): CleanedLinkResult = cleanWithResolvedRedirectsWithStats(url, policy) {}
+
+    internal suspend fun cleanWithResolvedRedirectsWithStats(
+        url: String,
+        policy: CleanerPolicy,
+        onProgress: (ResolutionProgress) -> Unit
+    ): CleanedLinkResult {
         val networkGeneration = if (policy.remoteResolutionEnabled) RemoteRedirectFollower.currentGeneration() else 0L
         return withContext(Dispatchers.IO) {
             val local = UrlCleanerCore.cleanWithStats(url, policy)
@@ -45,7 +51,7 @@ object UrlCleaner {
                 return@withContext CleanedLinkResult(local.cleanedUrl, local.paramsRemoved, 0)
             }
             val followed = withTimeoutOrNull(RemoteRedirectFollower.totalTimeoutMs) {
-                RemoteRedirectFollower.followCancellable(local.cleanedUrl, policy, expectedGeneration = networkGeneration)
+                RemoteRedirectFollower.followCancellable(local.cleanedUrl, policy, expectedGeneration = networkGeneration, onProgress = onProgress)
             } ?: RemoteRedirectFollower.RedirectFollowResult(local.cleanedUrl, 0, unavailable = true)
             val final = UrlCleanerCore.cleanWithDetectedSoftware(followed.resolvedUrl, policy, followed.detectedSoftware)
             CleanedLinkResult(

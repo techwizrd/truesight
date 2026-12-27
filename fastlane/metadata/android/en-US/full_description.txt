@@ -5,11 +5,11 @@ Truesight removes common tracking parameters and unwraps known redirect links. P
 Control over link cleaning
 • Cleans tracking parameters locally; online resolution can be disabled.
 • No accounts, advertising, analytics, or persistent link history.
-• Shows the original and cleaned link before you choose an action.
+• Lets you compare the original and cleaned links and select text with TalkBack.
 • Keeps access tokens, seller selections, and recognized signed links intact.
 
 Make it yours
-Choose which tracking vendors and supported domains to clean. Online resolution for Google, Reddit, and Amazon short links is enabled for new installations; existing preferences are preserved. When enabled, short-link services, intermediate domains (including advertising domains), and final destinations receive the requested URL and your IP address. You can switch it off at any time.
+Choose which tracking vendors and supported domains to clean. Online checks for Google, Reddit, and Amazon short links is enabled for new installations; existing preferences are preserved. When enabled, short-link services, intermediate domains (including advertising domains), and final destinations receive the requested URL and your IP address. You can switch it off at any time.
 
 Designed for quick sharing
 Use Truesight directly from Android’s share sheet. Clean one link from shared text and keep moving.

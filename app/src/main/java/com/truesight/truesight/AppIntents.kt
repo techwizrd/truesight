@@ -24,11 +24,15 @@ internal fun extractSharedText(intent: Intent?): String? {
     return intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }
 }
 
-internal fun copyCleanedUrl(context: Context, text: String) {
+internal fun copyCleanedUrl(context: Context, text: String): Boolean = try {
     copySensitiveText(context, text, "cleaned_url")
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(context, context.getString(R.string.copied_to_clipboard), Toast.LENGTH_SHORT).show()
     }
+    true
+} catch (_: SecurityException) {
+    Toast.makeText(context, R.string.copy_failed, Toast.LENGTH_SHORT).show()
+    false
 }
 
 private fun copySensitiveText(context: Context, text: String, label: String) {

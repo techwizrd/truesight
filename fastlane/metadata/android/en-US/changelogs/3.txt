@@ -1,0 +1,4 @@
+• Compare links and share, copy or open the result from a redesigned share sheet.
+• Follow redirect progress, cancel or retry online checks, and keep the local result when a short link fails.
+• Review privacy controls and search open-source notices in Settings.
+• Select URL text with TalkBack, use larger text and keep comparisons open when you rotate your device.

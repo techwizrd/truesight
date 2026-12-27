@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -74,7 +75,8 @@ class LinkResultExtrasTest {
             assertEquals(0, opened)
             assertEquals("Redacted report", model.body)
         }
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithContentDescription("Cancel").performClick()
+        composeRule.onNodeWithText("Discard").performClick()
         composeRule.runOnIdle {
             assertEquals(null, model.body)
             assertEquals(0, opened)
@@ -110,6 +112,10 @@ class LinkResultExtrasTest {
             override fun startActivity(intent: Intent) {
                 launched += intent
             }
+        }
+        // Android only permits reading the clipboard after the activity window has focus.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.runOnUiThread { composeRule.activity.hasWindowFocus() }
         }
         val report = "Reviewed report: https://example.com/?x=" + "a".repeat(5000)
         composeRule.runOnUiThread {
