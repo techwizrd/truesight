@@ -71,6 +71,11 @@ internal fun ShareActionSheet(sharedText: String?, onFinish: () -> Unit) {
         }
     }
 
+    // Opening at the temporary loading height can strand a fast result below the
+    // screen when animations are disabled. Start with the first concrete state:
+    // a local result, an online check, or the no-URL message.
+    if (uiState.hasUrlInInput != false && uiState.cleanedUrl == null && uiState.progress == null) return
+
     ShareOverlaySheet(
         uiState = uiState,
         onRetry = shareViewModel::retryOnlineCheck,
