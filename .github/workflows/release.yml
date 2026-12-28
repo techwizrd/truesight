@@ -29,7 +29,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
       - name: Install pinned Android tools
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
@@ -39,10 +38,12 @@ jobs:
         run: |
           python3 scripts/check_release.py --publish
           python3 -m unittest discover -s scripts/tests -v
+      - name: Resolve Gradle plugins on the fresh runner
+        run: python3 scripts/gradle_ci.py help
       - name: Verify source before loading signing credentials
         if: matrix.replica == 'a'
         run: |
-          ./gradlew lintAll testDebugUnitTest :shared:test :app:bundleRelease :app:writeRuntimeDependencyInventory
+          python3 scripts/gradle_ci.py lintAll testDebugUnitTest :shared:test :app:bundleRelease :app:writeRuntimeDependencyInventory
           python3 scripts/refresh_notices.py --check
       - name: Build unsigned APK in an independent clean directory
         env:
@@ -69,7 +70,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
       - name: Install pinned verification tools
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
@@ -93,6 +93,10 @@ jobs:
           python3 scripts/check_reproducibility.py dist/reference/unsigned-a/app-release-unsigned.apk dist/reference/unsigned-b/app-release-unsigned.apk --build-manifests dist/reference/unsigned-a/environment.json dist/reference/unsigned-b/environment.json --report "dist/releases/$RELEASE_TAG/reproducibility.json"
           cp dist/reference/unsigned-a/environment.json "dist/releases/$RELEASE_TAG/build-a.json"
           cp dist/reference/unsigned-b/environment.json "dist/releases/$RELEASE_TAG/build-b.json"
+      - name: Resolve plugins and build the bundle without signing credentials
+        run: |
+          python3 scripts/gradle_ci.py --no-daemon help
+          python3 scripts/gradle_ci.py --no-daemon --no-build-cache --no-configuration-cache :app:bundleRelease
       - name: Build signed APK and AAB
         env:
           KEYSTORE_BASE64: ${{ secrets.TRUESIGHT_KEYSTORE_BASE64 }}
@@ -104,7 +108,7 @@ jobs:
           set -euo pipefail
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$TRUESIGHT_KEYSTORE"
-          ./gradlew --no-daemon --no-build-cache --no-configuration-cache :app:bundleRelease
+          ./gradlew --offline --no-daemon --no-build-cache --no-configuration-cache :app:bundleRelease
           mkdir -p app/build/outputs/apk/release
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
             --ks "$TRUESIGHT_KEYSTORE" --ks-key-alias "$TRUESIGHT_KEY_ALIAS" \

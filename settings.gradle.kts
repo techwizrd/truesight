@@ -8,7 +8,10 @@ pluginManagement {
             }
         }
         mavenCentral()
-        gradlePluginPortal()
+        // Portal marker POMs differ from the verified Maven Central metadata.
+        gradlePluginPortal {
+            content { excludeGroupByRegex("org[.]jetbrains[.]kotlin([.].*)?") }
+        }
     }
 }
 dependencyResolutionManagement {

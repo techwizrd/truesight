@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
 
 from release_common import ROOT, configuration, identity, sdk_tools, sha256
 
@@ -47,6 +48,8 @@ def main():
             'dependency_verification_sha256': sha256(checkout / 'gradle/verification-metadata.xml'),
         }
         command = [str(checkout / 'gradlew'), '--no-daemon', '--no-build-cache', '--no-configuration-cache', ':app:assembleRelease']
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            command[:1] = [sys.executable, str(checkout / 'scripts/gradle_ci.py')]
         with (output / 'build.log').open('w') as log:
             subprocess.run(command, cwd=checkout, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True)
         apk = output / 'app-release-unsigned.apk'
