@@ -38,6 +38,86 @@ class SettingsToggleRowTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun advancedTimeoutCacheAndClearRespectOnlineChecks() {
+        val store = CleanerSettingsStore(composeRule.activity)
+        val original = store.loadPolicy()
+        try {
+            store.savePolicy(CleanerPolicy(remoteResolutionEnabled = true))
+            composeRule.setContent { TruesightTheme { LinkStripperApp(null) } }
+            composeRule.onNodeWithContentDescription("Open settings").performClick()
+            composeRule.onNodeWithText("Advanced").performScrollTo().performClick()
+            val input = composeRule.onNodeWithTag("advanced_value")
+            val save = composeRule.onNodeWithText("Save")
+            composeRule.onNodeWithText("Resolution timeout · 4 seconds").performScrollTo().performClick()
+            for (invalid in listOf("0", "31")) {
+                input.performTextReplacement(invalid)
+                save.assertIsNotEnabled()
+            }
+            input.performTextReplacement("30")
+            save.performClick()
+            composeRule.onNodeWithText("Cache duration · 10 minutes").performScrollTo().performClick()
+            input.performTextReplacement("61")
+            save.assertIsNotEnabled()
+            input.performTextReplacement("0")
+            save.performClick()
+            val master = composeRule.onNodeWithTag("online_checks")
+            val timeout = composeRule.onNodeWithText("Resolution timeout · 30 seconds")
+            val cache = composeRule.onNodeWithText("Cache duration · Off")
+            master.performScrollTo().performClick()
+            timeout.assertIsNotEnabled()
+            cache.assertIsNotEnabled()
+            val before = store.loadPolicy()
+            composeRule.onNodeWithText("Clear resolution cache").performScrollTo().performClick()
+            composeRule.onNodeWithText("Resolution cache cleared").assertIsDisplayed()
+            composeRule.runOnIdle { assertTrue(store.loadPolicy() == before) }
+            master.performScrollTo().performClick()
+            timeout.assertIsEnabled()
+            cache.performScrollTo().assertIsEnabled().performClick()
+            composeRule.onNodeWithText("Use default").performScrollTo().performClick()
+            composeRule.onNodeWithText("Cache duration · 10 minutes").assertExists()
+        } finally {
+            store.savePolicy(original)
+        }
+    }
+
+    @Test
+    fun advancedLimitsValidateAndPreserveTheDisabledNetworkChoice() {
+        val store = CleanerSettingsStore(composeRule.activity)
+        val original = store.loadPolicy()
+        try {
+            store.savePolicy(CleanerPolicy(remoteResolutionEnabled = true))
+            composeRule.setContent { TruesightTheme { LinkStripperApp(null) } }
+            composeRule.onNodeWithContentDescription("Open settings").performClick()
+            composeRule.onNodeWithText("Advanced").performScrollTo().performClick()
+            composeRule.onNodeWithText("Network redirects · 5").performScrollTo().performClick()
+            val input = composeRule.onNodeWithTag("advanced_value")
+            val save = composeRule.onNodeWithText("Save")
+            for (invalid in listOf("", "0", "-1", "256", "1.5", "999999999999")) {
+                input.performTextReplacement(invalid)
+                save.assertIsNotEnabled()
+            }
+            input.performTextReplacement("255")
+            save.assertIsEnabled().performClick()
+            val master = composeRule.onNodeWithTag("online_checks")
+            master.performScrollTo().performClick()
+            val network = composeRule.onNodeWithText("Network redirects · 255")
+            network.performScrollTo().assertIsNotEnabled()
+            composeRule.onNodeWithText("Embedded redirects · 5").performScrollTo().performClick()
+            input.performTextReplacement("1")
+            save.performClick()
+            master.performScrollTo().performClick()
+            network.performScrollTo().assertIsEnabled()
+            composeRule.onNodeWithText("Embedded redirects · 1").assertExists()
+            network.performClick()
+            composeRule.onNodeWithText("Use default").performScrollTo().performClick()
+            composeRule.onNodeWithText("Network redirects · 5").assertExists()
+            composeRule.runOnIdle { assertTrue(store.loadPolicy().embeddedRedirectDepth == 1) }
+        } finally {
+            store.savePolicy(original)
+        }
+    }
+
+    @Test
     fun summariesDistinguishEveryCombination() {
         val summaries = mutableSetOf<Int>()
         for (redirect in listOf(true, false)) {

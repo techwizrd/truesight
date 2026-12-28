@@ -8,27 +8,29 @@ internal object LinkSanitizationPipeline {
         detectedSoftware: Set<SiteSoftware> = emptySet(),
         onParamsRemoved: (Int) -> Unit = {}
     ): String {
-        if (inputUrl.isBlank()) {
+        if (UrlGuard.preserve(inputUrl) || inputUrl.isBlank()) {
             return inputUrl
         }
 
         val trimmedInput = inputUrl.trim()
-        if (UrlPartsParser.parse(trimmedInput)?.isSigned() == true) return trimmedInput
         val normalizedInput = normalize(trimmedInput)
         val parsedInput = UrlPartsParser.parse(normalizedInput)
-        if (parsedInput?.isSigned() == true) return normalizedInput
         val sourceHost = parsedInput?.host
         val shouldResolveRedirect = sourceHost?.let(policy::isRedirectEnabledForHost) ?: true
 
-        val unwrapped = RedirectUnwrapper.unwrap(normalizedInput, parsedInput, policy)
+        val unwrapped = RedirectUnwrapper.unwrapBounded(normalizedInput, parsedInput, policy) ?: return inputUrl
+        if (unwrapped != normalizedInput && UrlGuard.preserve(unwrapped)) return unwrapped
         val followed = if (shouldResolveRedirect) resolveRedirect(unwrapped) else unwrapped
-        val parsedFollowed = UrlPartsParser.parse(followed)
-        val unwrappedFollowed = RedirectUnwrapper.unwrap(followed, parsedFollowed, policy)
-        val stripped = UrlPartsParser.parse(unwrappedFollowed)?.let { parsedFinalUrl ->
+        if (followed != unwrapped && UrlGuard.preserve(followed)) return followed
+        val parsedFollowed = if (followed == normalizedInput) parsedInput else UrlPartsParser.parse(followed)
+        val unwrappedFollowed = RedirectUnwrapper.unwrapBounded(followed, parsedFollowed, policy) ?: return followed
+        if (unwrappedFollowed != followed && UrlGuard.preserve(unwrappedFollowed)) return unwrappedFollowed
+        val finalParts = if (unwrappedFollowed == followed) parsedFollowed else UrlPartsParser.parse(unwrappedFollowed)
+        val stripped = finalParts?.let { parsedFinalUrl ->
             TrackingParamStripper.strip(parsedFinalUrl, policy, detectedSoftware)
         } ?: TrackingParamStripper.strip(unwrappedFollowed, policy)
 
-        val beforeQuery = UrlPartsParser.parse(unwrappedFollowed)?.rawQuery
+        val beforeQuery = finalParts?.rawQuery
         val afterQuery = UrlPartsParser.parse(stripped)?.rawQuery
         fun count(query: String?): Int = query?.split('&')?.count { it.isNotEmpty() } ?: 0
         onParamsRemoved((count(beforeQuery) - count(afterQuery)).coerceAtLeast(0))

@@ -1,8 +1,6 @@
 package com.truesight.truesight.shared
 
 object RedirectUnwrapper {
-    private const val maxDepth = 5
-
     private val redirectRules: List<RedirectRule> = listOf(
         AmpRule,
         ParamRule(
@@ -36,15 +34,17 @@ object RedirectUnwrapper {
     }
 
     fun unwrap(url: String, policy: CleanerPolicy): String {
-        return unwrap(url, UrlPartsParser.parse(url), policy)
+        return unwrapBounded(url, UrlPartsParser.parse(url), policy) ?: url
     }
 
-    internal fun unwrap(url: String, parsedUrl: UrlParts?, policy: CleanerPolicy): String {
+    /** Null means the entire wrapper must stay opaque, including across multiple cleaning passes. */
+    internal fun unwrapBounded(url: String, parsedUrl: UrlParts?, policy: CleanerPolicy): String? {
         var current = url
         var currentParts = parsedUrl
-        repeat(maxDepth) {
+        val maxDepth = policy.embeddedRedirectDepth.coerceIn(CleanerPolicy.redirectDepthRange)
+        repeat(maxDepth + 1) { depth ->
             val parts = currentParts ?: UrlPartsParser.parse(current) ?: return current
-            if (!policy.canUnwrap(parts.host)) {
+            if (parts.isProtected() || !policy.canUnwrap(parts.host)) {
                 return current
             }
 
@@ -52,6 +52,7 @@ object RedirectUnwrapper {
             if (next == current) {
                 return current
             }
+            if (depth == maxDepth || !UrlGuard.withinLimits(next)) return null
             current = next
             currentParts = UrlPartsParser.parse(current)
         }

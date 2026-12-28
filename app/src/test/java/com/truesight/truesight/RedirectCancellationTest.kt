@@ -15,6 +15,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.MediaType.Companion.toMediaType
 import okio.Timeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,6 +24,44 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RedirectCancellationTest {
+    @Test fun configuredBudgetReachesTheHttpCall() = runBlocking {
+        for (seconds in listOf(1, 4, 30)) {
+            var observed = 0L
+            val factory = Call.Factory { request ->
+                object : TestCall(request) {
+                    private val timer = Timeout()
+                    override fun timeout() = timer
+                    override fun execute(): Response {
+                        observed = timer.timeoutNanos()
+                        return ImmediateCall(request, null).execute()
+                    }
+                    override fun cancel() = Unit
+                    override fun isCanceled() = false
+                }
+            }
+            val choice = policy.copy(resolutionTimeoutSeconds = seconds)
+            val result = RemoteRedirectFollower.followCancellable("https://amzn.to/budget", choice, factory)
+            assertFalse(result.unavailable)
+            assertTrue(observed in TimeUnit.SECONDS.toNanos(seconds - 1L)..TimeUnit.SECONDS.toNanos(seconds.toLong()))
+        }
+    }
+
+    @Test fun clearDuringResolutionKeepsResultWithoutRefillingCache() = runBlocking {
+        val start = "https://amzn.to/in-progress"
+        var requests = 0
+        val factory = Call.Factory {
+            requests++
+            if (requests == 1) RemoteRedirectFollower.clearCache()
+            ImmediateCall(it, null)
+        }
+        repeat(3) {
+            val result = RemoteRedirectFollower.followCancellable(start, policy, factory)
+            assertFalse(result.unavailable)
+            assertEquals(start, result.resolvedUrl)
+        }
+        assertEquals(2, requests)
+    }
+
     @Test fun homepageAndRedirectPermissionsAreIndependent() = runBlocking {
         val url = "https://shop.example/products/item?_pos=1"
         val requests = mutableListOf<String>()
@@ -236,7 +275,8 @@ class RedirectCancellationTest {
             assertEquals(listOf(start, ad, intermediate, result.resolvedUrl), requested)
             assertEquals("https://publisher.example/story?id=42", UrlCleaner.clean(result.resolvedUrl, policy))
             assertEquals(result, RemoteRedirectFollower.followCancellable(start, policy, factory))
-            assertEquals(4, requested.size)
+            // A destination containing a query must not be retained between resolutions.
+            assertEquals(8, requested.size)
         }
     }
 
@@ -359,12 +399,13 @@ class RedirectCancellationTest {
         request: Request,
         private val location: String?,
         private val status: Int = if (location == null) 200 else 302,
-        private val payload: String = ""
+        private val payload: String = "",
+        private val mime: String = "application/json"
     ) : TestCall(request) {
         override fun execute(): Response = Response.Builder().request(request()).protocol(Protocol.HTTP_1_1)
             .code(status).message("Response")
             .apply { if (location != null) header("Location", location) }
-            .body(payload.toResponseBody()).build()
+            .body(payload.toResponseBody(mime.toMediaType())).build()
         override fun cancel() = Unit
         override fun isCanceled() = false
     }
@@ -481,5 +522,65 @@ class RedirectCancellationTest {
         val target = requireNotNull(lookup.linkedPage)
         val page = UrlCleaner.cleanWithResolvedRedirectsWithStats(target, policy, true) {}
         assertTrue(page.resolutionUnavailable)
+    }
+
+    @Test fun privateAndOverBudgetInputsNeverStartResolution() = runBlocking {
+        var requests = 0
+        val factory = Call.Factory {
+            requests++
+            ImmediateCall(it, null)
+        }
+        for (url in listOf(
+            "https://share.google.com/link?sig=abc&utm_medium=keep",
+            "https://share.google/link?q=".repeat(6) + "https://example.org/story",
+            "https://www.reddit.com/comments/123/#access_token=private",
+            "https://shop.example/products/shirt?_pos=1&api_key=private",
+            "https://amzn.to/long?" + "x".repeat(33000)
+        )) {
+            val result = RemoteRedirectFollower.followCancellable(url, policy, factory)
+            assertEquals(url, result.resolvedUrl)
+            assertFalse(result.cacheable)
+        }
+        assertTrue(RemoteRedirectFollower.followCancellable("https://amzn.to/time", policy, factory, timeoutMs = 0).unavailable)
+        assertEquals(0, requests)
+    }
+
+    @Test fun queryAndFragmentResultsNeverEnterTheResolutionCache() = runBlocking {
+        val start = "https://amzn.to/cache"
+        for (tail in listOf("?id=1", "#fragment")) {
+            var requests = 0
+            val factory = Call.Factory {
+                requests++
+                ImmediateCall(it, null)
+            }
+            repeat(2) { RemoteRedirectFollower.followCancellable(start + tail, policy, factory) }
+            assertEquals(2, requests)
+        }
+    }
+
+    @Test fun wrongMetadataTypeIsRetryableAndNeverPublishesAPage() = runBlocking {
+        val post = "https://news.ycombinator.com/item?id=42"
+        val json = """{"id":42,"type":"story","url":"https://example.org/"}"""
+        val factory = Call.Factory { ImmediateCall(it, null, payload = json, mime = "text/html") }
+        val result = RemoteRedirectFollower.followCancellable(post, policy, factory)
+        assertTrue(result.metadataFailed)
+        assertEquals(null, result.linkedPage)
+        assertEquals(post, result.resolvedUrl)
+    }
+
+    @Test fun signedRedirectStopsBeforeAnotherRequestAndIsNeverCached() = runBlocking {
+        val start = "https://share.google/link"
+        val signed = "https://Example.org?sig=abc%2Bx&utm_source=keep"
+        val calls = mutableListOf<String>()
+        val factory = Call.Factory {
+            calls += it.url.toString()
+            ImmediateCall(it, signed)
+        }
+        repeat(2) {
+            val result = RemoteRedirectFollower.followCancellable(start, policy, factory)
+            assertEquals(signed, result.resolvedUrl)
+            assertFalse(result.cacheable)
+        }
+        assertEquals(listOf(start, start), calls)
     }
 }

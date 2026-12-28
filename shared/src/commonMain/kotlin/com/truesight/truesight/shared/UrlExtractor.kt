@@ -7,21 +7,23 @@ object UrlExtractor {
 
     fun extractFirstUrl(text: String): String? {
         val match = urlPattern.find(text) ?: return null
-        return sanitize(match.value)
+        val raw = match.value
+        return if (UrlGuard.preserve(raw)) raw else sanitize(raw)
     }
 
     private fun sanitize(raw: String): String {
-        var value = raw.trim()
-        if (value.startsWith("<") && value.endsWith(">") && value.length > 2) {
-            value = value.substring(1, value.length - 1)
+        var end = raw.length
+        val extra = mutableMapOf<Char, Int>()
+        while (end > 0) {
+            val last = raw[end - 1]
+            if (last !in trailingNoise) {
+                val opening = closingPairs[last] ?: break
+                val count = extra.getOrPut(last) { raw.count { it == last } - raw.count { it == opening } }
+                if (count <= 0) break
+                extra[last] = count - 1
+            }
+            end--
         }
-        while (value.isNotEmpty()) {
-            val last = value.last()
-            val opening = closingPairs[last]
-            val unmatchedClosing = opening != null && value.count { it == last } > value.count { it == opening }
-            if (last !in trailingNoise && !unmatchedClosing) break
-            value = value.dropLast(1)
-        }
-        return value
+        return raw.substring(0, end)
     }
 }

@@ -47,7 +47,7 @@ object SiteSoftwareProfiles {
     /** Only request evidence if a remaining, applicable rule could change the output. */
     fun needsDetection(url: String, policy: CleanerPolicy): Boolean {
         val parts = UrlPartsParser.parse(url) ?: return false
-        if (parts.isSigned() || !policy.isStripEnabledForHost(parts.host)) return false
+        if (parts.isProtected() || !policy.isStripEnabledForHost(parts.host)) return false
         val keys = parts.rawQuery?.split('&')?.map {
             decodeUrlValue(it.substringBefore('=')).lowercase()
         }.orEmpty()

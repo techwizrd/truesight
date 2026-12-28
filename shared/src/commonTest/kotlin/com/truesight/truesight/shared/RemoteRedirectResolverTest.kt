@@ -33,7 +33,6 @@ class RemoteRedirectResolverTest {
     fun everyHopHonorsExceptionsAndCountsOnlyRemovedFields() {
         val start = "https://amzn.to/check"
         val middle = "https://ad.example/track?tw_adid=42&id=7"
-        val signed = "https://shop.example/file?sig=abc&utm_source=required"
         val excluded = "https://www.amazon.com/dp/123?tag=keep&utm_source=keep"
         val requests = mutableListOf<String>()
         val policy = CleanerPolicy(
@@ -45,15 +44,14 @@ class RemoteRedirectResolverTest {
             requests += it
             when (it) {
                 start -> "$middle&utm_source=remove"
-                middle -> signed
-                signed -> excluded
+                middle -> excluded
                 excluded -> "https://shop.example/product?id=4&fbclid=click"
                 else -> null
             }
         }, { error("Unexpected lookup") })
-        assertEquals(listOf(start, middle, signed, excluded, "https://shop.example/product?id=4"), requests)
+        assertEquals(listOf(start, middle, excluded, "https://shop.example/product?id=4"), requests)
         assertEquals(2, result.paramsRemoved)
-        assertEquals(4, result.redirectCount)
+        assertEquals(3, result.redirectCount)
     }
 
     @Test

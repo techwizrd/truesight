@@ -10,10 +10,7 @@ internal data class UrlParts(
     val rawQuery: String?,
     val rawFragment: String?
 ) {
-    fun isSigned(): Boolean {
-        val keys = rawQuery?.split('&')?.map { decodeUrlValue(it.substringBefore('=')).lowercase() }.orEmpty()
-        return keys.any { it in setOf("x-amz-signature", "x-goog-signature", "signature", "sig") }
-    }
+    fun isProtected(): Boolean = '@' in authority || UrlGuard.protectedFields(rawQuery) || UrlGuard.protectedFields(rawFragment)
 
     fun build(rawQueryOverride: String? = rawQuery): String {
         val builder = StringBuilder()
@@ -36,6 +33,7 @@ internal data class UrlParts(
 
 internal object UrlPartsParser {
     fun parse(url: String): UrlParts? {
+        if (!UrlGuard.withinLimits(url)) return null
         val parsed = runCatching { Url(url) }.getOrNull() ?: return null
         val host = parsed.host.lowercase()
         if (host.isBlank()) {
@@ -46,7 +44,8 @@ internal object UrlPartsParser {
         val authority = extractAuthority(url)
             ?: return null
         val path = parsed.encodedPath.ifBlank { "/" }
-        val rawQuery = parsed.encodedQuery.takeIf { it.isNotBlank() }
+        // Ktor groups repeated keys. Retain the order and encoding of interleaved fields.
+        val rawQuery = url.substringBefore('#').substringAfter('?', "").takeIf { it.isNotBlank() }
         val rawFragment = parsed.encodedFragment.takeIf { it.isNotBlank() }
 
         return UrlParts(

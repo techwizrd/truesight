@@ -1,5 +1,6 @@
 package com.truesight.truesight
 
+import com.truesight.truesight.shared.UrlGuard
 import java.net.InetAddress
 import java.net.UnknownHostException
 import okhttp3.Dns
@@ -11,8 +12,9 @@ internal object NetworkDestinationPolicy {
     private const val httpsPort = 443
 
     fun parse(url: String): HttpUrl? {
+        val host = UrlGuard.httpsHost(url) ?: return null
         val parsed = url.toHttpUrlOrNull() ?: return null
-        val secure = parsed.isHttps && parsed.port == httpsPort
+        val secure = parsed.isHttps && parsed.port == httpsPort && parsed.host == host
         val anonymous = parsed.username.isEmpty() && parsed.password.isEmpty()
         return parsed.takeIf { secure && anonymous && isPublicHost(it.host) }
     }

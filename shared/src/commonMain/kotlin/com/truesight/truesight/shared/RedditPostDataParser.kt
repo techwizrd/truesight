@@ -1,6 +1,5 @@
 package com.truesight.truesight.shared
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -16,10 +15,13 @@ internal data class RedditPostData(
 )
 
 internal object RedditPostDataParser {
-    private val json = Json { ignoreUnknownKeys = true }
 
     fun parseFirstPostData(payload: String): RedditPostData? {
-        val root = runCatching { json.parseToJsonElement(payload) }.getOrNull() ?: return null
+        val root = try {
+            PostJson.parse(payload)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
         val postData = findFirstPostDataObject(root) ?: return null
 
         return RedditPostData(

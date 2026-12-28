@@ -1,6 +1,7 @@
 package com.truesight.truesight
 
 import com.truesight.truesight.shared.SiteSoftware
+import com.truesight.truesight.shared.UrlGuard
 import com.truesight.truesight.shared.SiteSoftwareProfiles
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -28,7 +29,7 @@ internal object HomepageSoftwareDetector {
     }
 
     private fun redirectTarget(homepage: HttpUrl, response: Response, attempt: Int): HttpUrl {
-        val next = response.header("Location")?.let { response.request.url.resolve(it) }
+        val next = response.header("Location")?.takeIf { !UrlGuard.preserve(it) }?.let { response.request.url.resolve(it) }
             ?: throw IOException("Invalid homepage redirect")
         val sameOrigin = next.scheme == homepage.scheme && next.host == homepage.host && next.port == homepage.port
         if (attempt != 0 || !sameOrigin || NetworkDestinationPolicy.parse(next.toString()) == null) {

@@ -167,4 +167,31 @@
     <string name="homepages_only">Checks site homepages to identify additional tracking parameters.</string>
     <string name="pages_only">Checks public posts for links to external pages.</string>
     <string name="report_issue">Report an issue</string>
+    <string name="advanced_settings">Advanced</string>
+    <string name="embedded_depth">Embedded redirects</string>
+    <string name="embedded_depth_hint">Maximum number of links to unwrap on this device. Deeper links stay unchanged.</string>
+    <string name="network_depth">Network redirects</string>
+    <string name="network_depth_hint">Maximum number of redirects to follow online. Each step can contact another site. The time limit still applies.</string>
+    <string name="depth_range">Enter a number from %1$d to %2$d. The default is %3$d.</string>
+    <string name="depth_limit">Maximum redirects</string>
+    <string name="save_depth">Save</string>
+    <string name="reset_depth">Use default</string>
+    <string name="limit_current">%1$s · %2$s</string>
+    <string name="resolution_timeout">Resolution timeout</string>
+    <string name="timeout_hint">Total time for an online check, including redirects and optional lookups.</string>
+    <string name="timeout_label">Seconds</string>
+    <plurals name="timeout_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="cache_duration">Cache duration</string>
+    <string name="cache_hint">Reuse recent results and homepage checks in memory. Enter 0 to turn caching off.</string>
+    <string name="cache_label">Minutes</string>
+    <string name="cache_off">Off</string>
+    <plurals name="cache_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <string name="clear_cache">Clear resolution cache</string>
+    <string name="cache_cleared">Resolution cache cleared</string>
 </resources>

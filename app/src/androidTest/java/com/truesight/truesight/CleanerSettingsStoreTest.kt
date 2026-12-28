@@ -10,6 +10,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CleanerSettingsStoreTest {
+    @Test fun onlineLimitsRoundTripAcrossOfflineRestart() = withIsolatedSettings { context, prefs ->
+        val store = CleanerSettingsStore(context)
+        val defaults = store.loadPolicy()
+        assertEquals(4, defaults.resolutionTimeoutSeconds)
+        assertEquals(10, defaults.cacheMinutes)
+        for (minutes in listOf(0, 1, 60)) {
+            val custom = defaults.copy(resolutionTimeoutSeconds = 30, cacheMinutes = minutes)
+            store.savePolicy(custom.copy(remoteResolutionEnabled = false))
+            val restart = CleanerSettingsStore(context)
+            restart.savePolicy(restart.loadPolicy().copy(remoteResolutionEnabled = true))
+            assertEquals(custom, store.loadPolicy())
+        }
+        prefs.edit().putInt("resolution_timeout_seconds", 0).putInt("cache_minutes", 61).commit()
+        assertEquals(1, store.loadPolicy().resolutionTimeoutSeconds)
+        assertEquals(60, store.loadPolicy().cacheMinutes)
+    }
+
+    @Test fun redirectLimitsPersistIndependentlyAndStayInRange() = withIsolatedSettings { context, prefs ->
+        val store = CleanerSettingsStore(context)
+        val defaults = store.loadPolicy()
+        assertEquals(5, defaults.networkRedirectDepth)
+        assertEquals(5, defaults.embeddedRedirectDepth)
+        val custom = defaults.copy(embeddedRedirectDepth = 255, networkRedirectDepth = 19)
+        store.savePolicy(custom.copy(remoteResolutionEnabled = false))
+        val restart = CleanerSettingsStore(context)
+        restart.savePolicy(restart.loadPolicy().copy(remoteResolutionEnabled = true))
+        assertEquals(custom, restart.loadPolicy())
+        prefs.edit().putInt("embedded_redirect_depth", 0).putInt("network_redirect_depth", 256).commit()
+        assertEquals(1, restart.loadPolicy().embeddedRedirectDepth)
+        assertEquals(255, restart.loadPolicy().networkRedirectDepth)
+    }
+
     @Test fun freshInstallEnablesOnlineResolutionAndPersistsTheDefault() = withIsolatedSettings { context, prefs ->
         assertTrue(CleanerSettingsStore(context).loadPolicy().remoteResolutionEnabled)
         assertTrue(prefs.getBoolean("remote_resolution_enabled", false))

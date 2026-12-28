@@ -38,7 +38,7 @@ object RemoteRedirectResolver {
         logger: (level: LogLevel, message: String, error: Throwable?) -> Unit = { _, _, _ -> },
         beforeMetadata: (FollowResult) -> Unit = {}
     ): FollowResult {
-        if (!policy.remoteResolutionEnabled || !isSafeRemoteUrl(url)) return FollowResult(url, 0)
+        if (!policy.remoteResolutionEnabled || UrlGuard.localOnly(url, policy) || !isSafeRemoteUrl(url)) return FollowResult(url, 0)
         val host = UrlPartsParser.parse(url)?.host ?: return FollowResult(url, 0)
         val lookup = if (policy.canFindPageForHost(host)) PostLookup.from(url) else null
         if (lookup != null) {
@@ -50,7 +50,7 @@ object RemoteRedirectResolver {
         } else {
             FollowResult(url, 0)
         }
-        if (!policy.canFindPages || !policy.redditPagesEnabled) return result
+        if (!policy.canFindPages || !policy.redditPagesEnabled || UrlGuard.localOnly(result.resolvedUrl, policy)) return result
         return resolveRedditDestination(result, bodyFetcher, beforeMetadata)
     }
 
@@ -66,21 +66,13 @@ object RemoteRedirectResolver {
     /** Only for an external page explicitly selected by the user. Never discover nested posts. */
     fun followLinkedPage(url: String, policy: CleanerPolicy, networkClient: RedirectNetworkClient): FollowResult {
         val host = UrlPartsParser.parse(url)?.host ?: return FollowResult(url, 0)
-        if (!policy.canFollowRedirects || !policy.isRedirectEnabledForHost(host) || !isSafeRemoteUrl(url)) {
+        if (UrlGuard.localOnly(url, policy) || !policy.canFollowRedirects || !policy.isRedirectEnabledForHost(host) || !isSafeRemoteUrl(url)) {
             return FollowResult(url, 0)
         }
         return followRedirectChain(url, policy, networkClient) { _, _, _ -> }
     }
 
-    private fun isSafeRemoteUrl(url: String): Boolean {
-        val parts = UrlPartsParser.parse(url) ?: return false
-        return parts.scheme == "https" &&
-            '@' !in parts.authority &&
-            !parts.host.contains(':') &&
-            parts.host != "localhost" &&
-            !parts.host.endsWith(".localhost") &&
-            parts.host.any { it.isLetter() }
-    }
+    private fun isSafeRemoteUrl(url: String): Boolean = UrlGuard.httpsHost(url) != null
 
     private fun shouldFollow(url: String, policy: CleanerPolicy): Boolean {
         val host = UrlPartsParser.parse(url)?.host ?: return false
@@ -101,16 +93,21 @@ object RemoteRedirectResolver {
         logger: (level: LogLevel, message: String, error: Throwable?) -> Unit
     ): FollowResult {
         var result = FollowResult(url, 0)
-        repeat(5) { hop ->
+        val visited = mutableSetOf<String>()
+        repeat(policy.networkRedirectDepth.coerceIn(CleanerPolicy.redirectDepthRange)) { hop ->
             val current = result.resolvedUrl
+            if (!visited.add(current.substringBefore('#')) || UrlGuard.localOnly(current, policy)) return result
             val host = UrlPartsParser.parse(current)?.host ?: return result
             if (!policy.isRedirectEnabledForHost(host)) return result
             val location = networkClient.fetchRedirectLocation(current) ?: return result
+            if (!UrlGuard.withinLimits(location)) return result.copy(rejectedDestination = true)
             val raw = resolveLocation(current, location)
             if (!isSafeRemoteUrl(raw)) return result
             val next = UrlCleanerCore.cleanWithStats(raw, policy)
             if (!isSafeRemoteUrl(next.cleanedUrl)) return result.copy(rejectedDestination = true)
-            if (next.cleanedUrl == current) return result
+            val target = next.cleanedUrl.substringBefore('#')
+            val cycle = target in visited && target != current.substringBefore('#')
+            if (next.cleanedUrl == current || cycle) return result
             logger(LogLevel.DEBUG, "Followed redirect ${hop + 1}", null)
             result = FollowResult(next.cleanedUrl, hop + 1, paramsRemoved = result.paramsRemoved + next.paramsRemoved)
         }
@@ -187,7 +184,7 @@ object RemoteRedirectResolver {
         beforeMetadata: (FollowResult) -> Unit
     ): FollowResult {
         val parts = UrlPartsParser.parse(result.resolvedUrl) ?: return result
-        if (!DomainMatchers.isRedditHost(parts.host) || parts.isSigned()) return result
+        if (!DomainMatchers.isRedditHost(parts.host) || parts.isProtected()) return result
         val id = postId.find(parts.path)?.groupValues?.get(1) ?: return result
         beforeMetadata(result)
         val body = bodyFetcher.fetchBody(buildRedditJsonUrl(parts))

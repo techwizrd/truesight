@@ -1,6 +1,5 @@
 package com.truesight.truesight.shared
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -28,7 +27,7 @@ internal class PostLookup private constructor(
     private val extract: (JsonObject) -> String?
 ) {
     fun destination(body: String): String? {
-        val root = Json.parseToJsonElement(body) as? JsonObject ?: return null
+        val root = PostJson.parse(body) as? JsonObject ?: throw IllegalArgumentException("Expected post object")
         val url = extract(root) ?: return null
         val parts = UrlPartsParser.parse(url) ?: return null
         return url.takeIf {
@@ -45,7 +44,7 @@ internal class PostLookup private constructor(
 
         fun from(url: String): PostLookup? {
             val parts = UrlPartsParser.parse(url) ?: return null
-            if (parts.scheme != "https" || !parts.authority.equals(parts.host, ignoreCase = true) || parts.isSigned()) return null
+            if (parts.scheme != "https" || !parts.authority.equals(parts.host, ignoreCase = true) || parts.isProtected()) return null
             return when (parts.host) {
                 "news.ycombinator.com" -> hackerNews(parts)
                 "lobste.rs" -> lobsters(parts)

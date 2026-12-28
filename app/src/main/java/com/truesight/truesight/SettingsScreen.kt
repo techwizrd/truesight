@@ -20,6 +20,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,8 +49,13 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
+private const val CACHE_CONFIRMATION_MS = 3000L
 private const val EXPANDED_ARROW_DEGREES = 180f
 
 @Composable
@@ -98,6 +115,7 @@ private fun SettingsIndex(policy: CleanerPolicy, model: CleanerViewModel, report
             }
         }
     }
+    AdvancedSettings(policy, model::onPolicyChanged)
     SectionTitle(R.string.settings_about)
     SettingsGroup {
         SettingsRow(R.string.privacy_policy, onClick = model::openPrivacy)
@@ -110,6 +128,136 @@ private fun SettingsIndex(policy: CleanerPolicy, model: CleanerViewModel, report
         }
         SettingsRow(R.string.report_issue, modifier = Modifier.bringIntoViewRequester(reportRow), onClick = onReportIssue)
     }
+}
+
+@Composable
+private fun AdvancedSettings(policy: CleanerPolicy, update: (CleanerPolicy) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    SettingsGroup {
+        SettingsRow(R.string.advanced_settings, expanded) { expanded = !expanded }
+        AnimatedVisibility(expanded) {
+            Column(Modifier.padding(bottom = 8.dp)) {
+                NumberPreference(Limit.Embedded, policy.embeddedRedirectDepth) {
+                    update(policy.copy(embeddedRedirectDepth = it))
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                NumberPreference(Limit.Network, policy.networkRedirectDepth, policy.canFollowRedirects) {
+                    update(policy.copy(networkRedirectDepth = it))
+                }
+                if (policy.remoteResolutionEnabled && !policy.canFollowRedirects) Summary(R.string.enable_redirects)
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                NumberPreference(Limit.Timeout, policy.resolutionTimeoutSeconds, policy.remoteResolutionEnabled) {
+                    update(policy.copy(resolutionTimeoutSeconds = it))
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                NumberPreference(Limit.Cache, policy.cacheMinutes, policy.remoteResolutionEnabled) {
+                    update(policy.copy(cacheMinutes = it))
+                }
+                if (!policy.remoteResolutionEnabled) Summary(R.string.enable_online)
+                ClearCacheAction()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClearCacheAction() {
+    var cleared by remember { mutableStateOf(false) }
+    val accessibility = LocalAccessibilityManager.current
+    TextButton(
+        onClick = {
+            RemoteRedirectFollower.clearCache()
+            cleared = true
+        },
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Text(stringResource(if (cleared) R.string.cache_cleared else R.string.clear_cache))
+    }
+    if (cleared) {
+        LaunchedEffect(Unit) {
+            delay(accessibility?.calculateRecommendedTimeoutMillis(CACHE_CONFIRMATION_MS, containsText = true) ?: CACHE_CONFIRMATION_MS)
+            cleared = false
+        }
+    }
+}
+
+private enum class Limit(
+    val title: Int,
+    val hint: Int,
+    val field: Int = R.string.depth_limit,
+    val range: IntRange = CleanerPolicy.redirectDepthRange,
+    val default: Int = CleanerPolicy.defaultRedirectDepth
+) {
+    Embedded(R.string.embedded_depth, R.string.embedded_depth_hint),
+    Network(R.string.network_depth, R.string.network_depth_hint),
+    Timeout(R.string.resolution_timeout, R.string.timeout_hint, R.string.timeout_label, CleanerPolicy.timeoutRange, CleanerPolicy.defaultTimeoutSeconds),
+    Cache(R.string.cache_duration, R.string.cache_hint, R.string.cache_label, CleanerPolicy.cacheRange, CleanerPolicy.defaultCacheMinutes)
+}
+
+@Composable
+private fun NumberPreference(limit: Limit, value: Int, enabled: Boolean = true, change: (Int) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val label = stringResource(limit.title)
+    val display = when (limit) {
+        Limit.Timeout -> pluralStringResource(R.plurals.timeout_seconds, value, value)
+        Limit.Cache -> if (value == 0) stringResource(R.string.cache_off) else pluralStringResource(R.plurals.cache_minutes, value, value)
+        else -> value.toString()
+    }
+    Column(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) { editing = true }
+            .padding(vertical = 8.dp).heightIn(min = 48.dp)
+    ) {
+        Text(
+            stringResource(R.string.limit_current, label, display),
+            style = MaterialTheme.typography.titleSmall,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Summary(limit.hint)
+    }
+    if (editing && enabled) {
+        NumberDialog(limit, value, onDismiss = { editing = false }) { number ->
+            editing = false
+            if (number != value) change(number)
+        }
+    }
+}
+
+@Composable
+private fun NumberDialog(limit: Limit, value: Int, onDismiss: () -> Unit, save: (Int) -> Unit) {
+    val range = limit.range
+    val focus = remember { FocusRequester() }
+    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        val text = value.toString()
+        mutableStateOf(TextFieldValue(text, TextRange(0, text.length)))
+    }
+    val number = input.text.toIntOrNull()?.takeIf { it in range && input.text.all(Char::isDigit) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(limit.title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("advanced_value"),
+                    label = { Text(stringResource(limit.field)) },
+                    supportingText = {
+                        Text(stringResource(R.string.depth_range, range.first, range.last, limit.default))
+                    },
+                    isError = number == null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { number?.let(save) })
+                )
+                TextButton(onClick = { save(limit.default) }) { Text(stringResource(R.string.reset_depth)) }
+            }
+            LaunchedEffect(focus) { focus.requestFocus() }
+        },
+        confirmButton = {
+            TextButton(enabled = number != null, onClick = { number?.let(save) }) { Text(stringResource(R.string.save_depth)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
 }
 
 @Composable

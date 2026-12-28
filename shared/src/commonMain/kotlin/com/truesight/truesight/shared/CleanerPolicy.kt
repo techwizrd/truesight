@@ -45,7 +45,11 @@ data class CleanerPolicy(
     val lobstersPagesEnabled: Boolean = true,
     val blueskyPagesEnabled: Boolean = true,
     val adTracking: AdTrackingPolicy = AdTrackingPolicy(),
-    val utmTrackingStripEnabled: Boolean = true
+    val utmTrackingStripEnabled: Boolean = true,
+    val embeddedRedirectDepth: Int = defaultRedirectDepth,
+    val networkRedirectDepth: Int = defaultRedirectDepth,
+    val resolutionTimeoutSeconds: Int = defaultTimeoutSeconds,
+    val cacheMinutes: Int = defaultCacheMinutes
 ) {
     val canFollowRedirects get() = remoteResolutionEnabled && followRedirectsEnabled
     val canCheckHomepages get() = remoteResolutionEnabled && homepageChecksEnabled
@@ -90,7 +94,14 @@ data class CleanerPolicy(
         val stripEnabled: (CleanerPolicy) -> Boolean
     )
 
-    private companion object {
+    companion object {
+        const val defaultRedirectDepth = 5
+        val redirectDepthRange = 1..255
+        const val defaultTimeoutSeconds = 4
+        val timeoutRange = 1..30
+        const val defaultCacheMinutes = 10
+        val cacheRange = 0..60
+
         private val hostPolicyRules = listOf(
             HostPolicyRule(
                 matches = DomainMatchers::isGoogleShareHost,

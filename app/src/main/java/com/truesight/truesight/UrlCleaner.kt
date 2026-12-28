@@ -1,8 +1,10 @@
 package com.truesight.truesight
 
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.truesight.truesight.shared.UrlCleanerCore
+import com.truesight.truesight.shared.UrlGuard
 
 object UrlCleaner {
     data class CleanedLinkResult(
@@ -47,10 +49,11 @@ object UrlCleaner {
         linkedPage: Boolean = false,
         onProgress: (ResolutionProgress) -> Unit
     ): CleanedLinkResult {
+        val started = System.nanoTime()
         val networkGeneration = if (policy.remoteResolutionEnabled) RemoteRedirectFollower.currentGeneration() else 0L
         return withContext(Dispatchers.IO) {
             val local = UrlCleanerCore.cleanWithStats(url, policy)
-            if (!policy.remoteResolutionEnabled) {
+            if (!policy.remoteResolutionEnabled || UrlGuard.localOnly(local.cleanedUrl, policy)) {
                 return@withContext CleanedLinkResult(local.cleanedUrl, local.paramsRemoved, 0)
             }
             if (linkedPage && NetworkDestinationPolicy.parse(local.cleanedUrl) == null) {
@@ -60,6 +63,7 @@ object UrlCleaner {
                 local.cleanedUrl,
                 policy,
                 expectedGeneration = networkGeneration,
+                timeoutMs = policy.resolutionTimeoutMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
                 linkedPage = linkedPage,
                 onProgress = onProgress
             )

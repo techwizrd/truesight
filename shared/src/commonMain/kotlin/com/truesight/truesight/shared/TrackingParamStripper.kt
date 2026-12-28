@@ -9,6 +9,7 @@ object TrackingParamStripper {
     fun strip(url: String): String = strip(url, CleanerPolicy())
 
     fun strip(url: String, policy: CleanerPolicy): String {
+        if (UrlGuard.preserve(url)) return url
         val parts = UrlPartsParser.parse(url) ?: return trimEmptyFragment(url)
         return strip(parts, policy)
     }
@@ -18,7 +19,7 @@ object TrackingParamStripper {
         policy: CleanerPolicy,
         detectedSoftware: Set<SiteSoftware> = emptySet()
     ): String {
-        if (parts.isSigned()) return parts.build()
+        if (parts.isProtected()) return parts.build()
         val rawQuery = parts.rawQuery ?: return trimEmptyFragment(parts.build())
         if (!policy.isStripEnabledForHost(parts.host)) return trimEmptyFragment(parts.build())
         val parameters = rawQuery.split('&').filter { it.isNotEmpty() }.map(::Parameter)

@@ -1,3 +1,5 @@
-• Expand cleaning rules right in Settings. Keep several sections open and return to where you left off.
-• TalkBack announces whether each section is expanded or collapsed.
-• Write and review an issue in Truesight before opening GitHub. Reports started from Settings leave out your links. Use “Report a link” from a cleaning result to include them.
+• Expand several cleaning rules in Settings and keep your place. TalkBack announces each section’s state.
+• Review issues before opening GitHub. Reports from Settings leave out your links.
+• Adjust redirect limits, timeout and cache duration in Advanced settings. Clear the cache even when offline.
+• Keep recognized signed links and links with credentials intact and skip online checks for them.
+• Preserve the order of repeated parameters.

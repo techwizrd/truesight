@@ -11,6 +11,8 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
         return prefs.getLong(keyPolicyVersion, 0L)
     }
 
+    private fun number(key: String, default: Int, range: IntRange) = prefs.getInt(key, default).coerceIn(range)
+
     override fun loadPolicy(): CleanerPolicy {
         synchronized(writeLock) {
             if (!prefs.contains(keyRemoteResolution)) {
@@ -20,6 +22,10 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
             }
         }
         return CleanerPolicy(
+            embeddedRedirectDepth = number(keyEmbeddedDepth, CleanerPolicy.defaultRedirectDepth, CleanerPolicy.redirectDepthRange),
+            networkRedirectDepth = number(keyNetworkDepth, CleanerPolicy.defaultRedirectDepth, CleanerPolicy.redirectDepthRange),
+            resolutionTimeoutSeconds = number(keyTimeout, CleanerPolicy.defaultTimeoutSeconds, CleanerPolicy.timeoutRange),
+            cacheMinutes = number(keyCache, CleanerPolicy.defaultCacheMinutes, CleanerPolicy.cacheRange),
             googleShareRedirectEnabled = prefs.getBoolean(keyGoogleShareRedirect, true),
             googleShareStripEnabled = prefs.getBoolean(keyGoogleShareStrip, true),
             redditRedirectEnabled = prefs.getBoolean(keyRedditRedirect, true),
@@ -70,6 +76,10 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
     override fun savePolicy(policy: CleanerPolicy) = synchronized(writeLock) {
         val nextVersion = currentVersion() + 1
         prefs.edit {
+            putInt(keyTimeout, policy.resolutionTimeoutSeconds.coerceIn(CleanerPolicy.timeoutRange))
+            putInt(keyCache, policy.cacheMinutes.coerceIn(CleanerPolicy.cacheRange))
+            putInt(keyEmbeddedDepth, policy.embeddedRedirectDepth.coerceIn(CleanerPolicy.redirectDepthRange))
+            putInt(keyNetworkDepth, policy.networkRedirectDepth.coerceIn(CleanerPolicy.redirectDepthRange))
             putBoolean(keyGoogleShareRedirect, policy.googleShareRedirectEnabled)
             putBoolean(keyGoogleShareStrip, policy.googleShareStripEnabled)
             putBoolean(keyRedditRedirect, policy.redditRedirectEnabled)
@@ -117,6 +127,10 @@ class CleanerSettingsStore(context: Context) : CleanerPolicyStore, PolicyVersion
     }
 
     private companion object {
+        private const val keyTimeout = "resolution_timeout_seconds"
+        private const val keyCache = "cache_minutes"
+        private const val keyEmbeddedDepth = "embedded_redirect_depth"
+        private const val keyNetworkDepth = "network_redirect_depth"
         private val writeLock = Any()
         private const val prefsName = "cleaner_settings"
 

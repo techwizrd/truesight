@@ -36,6 +36,37 @@ class SiteSoftwareDetectionTest {
         RemoteRedirectFollower.cacheTimeNanos = System::nanoTime
     }
 
+    @Test fun durationAndClearApplyToBothCaches() = runBlocking {
+        var now = 0L
+        RemoteRedirectFollower.cacheTimeNanos = { now }
+        val requests = mutableListOf<Request>()
+        val factory = factory(requests) { response(it, html) }
+        val short = "https://amzn.to/expiry"
+        suspend fun resolveBoth(minutes: Int) {
+            val choice = policy.copy(cacheMinutes = minutes)
+            RemoteRedirectFollower.followCancellable(short, choice, factory)
+            val site = RemoteRedirectFollower.followCancellable(url, choice, factory)
+            assertEquals(setOf(SiteSoftware.SHOPIFY), site.detectedSoftware)
+        }
+        for (minutes in listOf(1, 10, 60)) {
+            RemoteRedirectFollower.clearCache()
+            requests.clear()
+            resolveBoth(minutes)
+            now += TimeUnit.MINUTES.toNanos(minutes.toLong()) - 1
+            resolveBoth(minutes)
+            assertEquals(2, requests.size)
+            now++
+            resolveBoth(minutes)
+            assertEquals(4, requests.size)
+            RemoteRedirectFollower.clearCache()
+            resolveBoth(minutes)
+            assertEquals(6, requests.size)
+        }
+        requests.clear()
+        repeat(2) { resolveBoth(0) }
+        assertEquals(4, requests.size)
+    }
+
     @Test fun homepageRequestDropsSharedPathQueryAndCredentialsAndCachesByOrigin() = runBlocking {
         val requests = mutableListOf<Request>()
         val factory = factory(requests) { response(it, html) }
