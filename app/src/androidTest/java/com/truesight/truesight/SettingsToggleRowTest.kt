@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,6 +38,25 @@ class SettingsToggleRowTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun summariesDistinguishEveryCombination() {
+        val summaries = mutableSetOf<Int>()
+        for (redirect in listOf(true, false)) {
+            for (home in listOf(true, false)) {
+                for (pages in listOf(true, false)) {
+                    val policy = CleanerPolicy(
+                        remoteResolutionEnabled = true,
+                        followRedirectsEnabled = redirect,
+                        homepageChecksEnabled = home,
+                        findLinkedPagesEnabled = pages
+                    )
+                    assertTrue(summaries.add(onlineSummary(policy)))
+                    assertTrue(onlineSummary(policy.copy(remoteResolutionEnabled = false)) == R.string.online_checks_disabled)
+                }
+            }
+        }
+    }
+
+    @Test
     fun onlineChecksHaveOneStableAccessibleSwitchAndStateSpecificText() {
         var checked by mutableStateOf(true)
         composeRule.setContent {
@@ -47,7 +68,7 @@ class SettingsToggleRowTest {
         control.assertIsOn().performClick()
         control.assertIsOff()
         composeRule.onNodeWithText("Online checks are off", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("without following redirects", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("No websites are contacted", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("How checks work").performClick()
         composeRule.onNodeWithText("No cookies or accounts", substring = true).assertIsDisplayed()
         control.performClick().assertIsOn()
@@ -68,6 +89,45 @@ class SettingsToggleRowTest {
             composeRule.onNodeWithText("Reddit").performScrollTo().performClick()
             composeRule.onNodeWithContentDescription("Reddit, Strip parameters").performScrollTo().assertIsOff().performClick()
             composeRule.runOnIdle { assertTrue(store.loadPolicy() == initial.copy(remoteResolutionEnabled = false, redditStripEnabled = true)) }
+        } finally {
+            store.savePolicy(original)
+        }
+    }
+
+    @Test
+    fun onlineControlsReflectParentsAndRestoreMixedChoices() {
+        val store = CleanerSettingsStore(composeRule.activity)
+        val original = store.loadPolicy()
+        val mixed = CleanerPolicy(remoteResolutionEnabled = true, homepageChecksEnabled = false, redditRedirectEnabled = false)
+        try {
+            store.savePolicy(mixed)
+            composeRule.setContent { TruesightTheme { LinkStripperApp(null) } }
+            composeRule.onNodeWithContentDescription("Open settings").performClick()
+            val master = composeRule.onNodeWithTag("online_checks")
+            val redirects = composeRule.onNodeWithText("Follow redirects")
+            val pages = composeRule.onNodeWithText("Find linked pages")
+            val home = composeRule.onNodeWithText("Check site homepages")
+            val reddit = composeRule.onNodeWithText("Reddit")
+            val back = composeRule.onNodeWithContentDescription("Back to settings")
+            val redditPages = composeRule.onNodeWithContentDescription("Reddit, Find linked pages")
+            master.performClick()
+            for (row in listOf(redirects, pages, home)) row.assertIsNotEnabled().assertIsOff()
+            reddit.performScrollTo().performClick()
+            redditPages.assertIsNotEnabled().assertIsOff()
+            composeRule.onNodeWithContentDescription("Reddit, Remove tracking redirects").assertIsEnabled().assertIsOn()
+            back.performClick()
+            master.performScrollTo().performClick()
+            redirects.assertIsEnabled().assertIsOn()
+            home.assertIsEnabled().assertIsOff()
+            pages.assertIsEnabled().assertIsOn().performClick()
+            reddit.performScrollTo().performClick()
+            redditPages.assertIsNotEnabled().assertIsOff()
+            back.performClick()
+            pages.performScrollTo().performClick()
+            reddit.performScrollTo().performClick()
+            redditPages.assertIsEnabled().assertIsOn()
+            composeRule.onNodeWithContentDescription("Reddit, Follow redirects").assertIsEnabled().assertIsOff()
+            composeRule.runOnIdle { assertTrue(store.loadPolicy() == mixed) }
         } finally {
             store.savePolicy(original)
         }

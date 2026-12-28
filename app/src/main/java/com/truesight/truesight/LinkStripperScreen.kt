@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -75,8 +76,12 @@ internal fun LinkStripperApp(
     val reportModel: LinkReportViewModel = viewModel()
     val onReport: (LinkReportContext) -> Unit = { reportModel.open(it, reportEnvironment(context)) }
 
+    var page by rememberSaveable(uiState.currentScreen) { mutableStateOf<RulePage?>(null) }
+    val back = {
+        if (page != null) page = null else cleanerViewModel.backToCleaner()
+    }
     BackHandler(enabled = uiState.currentScreen != AppScreen.Cleaner) {
-        cleanerViewModel.backToCleaner()
+        back()
     }
 
     LaunchedEffect(sharePayload?.id) {
@@ -88,7 +93,8 @@ internal fun LinkStripperApp(
             CleanerTopBar(
                 currentScreen = uiState.currentScreen,
                 onOpenSettings = cleanerViewModel::openSettings,
-                onBackToCleaner = cleanerViewModel::backToCleaner
+                page = page,
+                onBackToCleaner = back
             )
         }
     ) { innerPadding ->
@@ -104,7 +110,7 @@ internal fun LinkStripperApp(
             ) { screen ->
                 when (screen) {
                     AppScreen.Cleaner -> CleanerScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel, onReport = onReport)
-                    AppScreen.Settings -> SettingsScreenContent(uiState = uiState, cleanerViewModel = cleanerViewModel)
+                    AppScreen.Settings -> SettingsScreenContent(uiState, cleanerViewModel, page) { page = it }
                     AppScreen.Privacy -> InformationContent()
                     AppScreen.Notices -> NoticesScreen()
                 }
@@ -119,6 +125,7 @@ internal fun LinkStripperApp(
 @Composable
 private fun CleanerTopBar(
     currentScreen: AppScreen,
+    page: RulePage?,
     onOpenSettings: () -> Unit,
     onBackToCleaner: () -> Unit
 ) {
@@ -133,7 +140,7 @@ private fun CleanerTopBar(
                 } else if (currentScreen == AppScreen.Privacy) {
                     stringResource(R.string.privacy_policy)
                 } else {
-                    stringResource(R.string.cleaning_preferences_title)
+                    stringResource(page?.title ?: R.string.cleaning_preferences_title)
                 }
             )
         },
@@ -144,7 +151,7 @@ private fun CleanerTopBar(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(
                             when {
-                                currentScreen == AppScreen.Settings -> R.string.cd_back_to_cleaner
+                                currentScreen == AppScreen.Settings && page == null -> R.string.cd_back_to_cleaner
                                 else -> R.string.back_to_settings
                             }
                         )
@@ -187,7 +194,7 @@ private fun CleanerScreenContent(
                 onReport,
                 onEdit = edit,
                 completedCheck = completed,
-                online = OnlineRetry(uiState.progress, uiState.isCleaning, cleanerViewModel::retryOnlineCheck)
+                online = OnlineRetry(uiState.progress, uiState.isCleaning, cleanerViewModel::retryOnlineCheck, uiState.pageChoice)
             )
         }
     }

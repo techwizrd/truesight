@@ -11,6 +11,7 @@ internal data class TrackingContext(
 ) {
     fun values(key: String): List<String> = query[key].orEmpty()
     fun has(key: String): Boolean = query.containsKey(key)
+    fun hasEvidence(key: String): Boolean = !values(key).singleOrNull().isNullOrBlank()
     fun matches(key: String, others: List<String>): Boolean = values(key).any { it.isNotEmpty() && it in others }
 }
 
@@ -82,6 +83,18 @@ internal object TrackingProfiles {
     private val linkedInAdsTrackingKeys = setOf("li_fat_id")
     private val pinterestAdsTrackingKeys = setOf("epik")
     private val snapchatAdsTrackingKeys = setOf("sccid", "sc_click_id")
+    private val tripleWhaleTrackingKeys = setOf(
+        "tw_source", "tw_medium", "tw_campaign", "tw_adid", "tw_adsetid",
+        "tw_kwdid", "tw_bid_type", "tw_match_type", "tw_search_q", "tw_profile_id"
+    )
+
+    private val wickedReportsKeys = setOf("wickedsource", "wickedid")
+    private val hubSpotKeys = setOf(
+        "hsa_acc", "hsa_cam", "hsa_grp", "hsa_ad", "hsa_src",
+        "hsa_net", "hsa_ver", "hsa_kw", "hsa_mt", "hsa_tgt"
+    )
+    private val hyrosKeys = setOf("h_ad_id", "h_ga_id", "h_keyword_id", "h_keyword", "h_placement", "gc_id")
+    private val rockerboxKeys = setOf("fb_ad", "fb_adid", "fb_adset", "fb_adsetid", "fb_campaign", "fb_campaignid")
 
     private val instagramHostTrackingKeys = setOf("igsh", "igshid", "shid")
     private val zillowHostTrackingKeys = setOf("rtoken", "mibextid")
@@ -115,6 +128,21 @@ internal object TrackingProfiles {
         Profile("linkedin", linkedInAdsTrackingKeys, enabled = { it.policy.adTracking.linkedInEnabled }),
         Profile("pinterest", pinterestAdsTrackingKeys, enabled = { it.policy.adTracking.pinterestEnabled }),
         Profile("snapchat", snapchatAdsTrackingKeys, enabled = { it.policy.adTracking.snapchatEnabled }),
+        Profile("triple-whale", tripleWhaleTrackingKeys, enabled = { it.policy.adTracking.tripleWhaleEnabled }),
+        Profile("klaviyo", setOf("_kx"), enabled = { it.policy.adTracking.klaviyoEnabled }),
+        Profile("wicked-reports", wickedReportsKeys, enabled = { it.policy.adTracking.wickedReportsEnabled }),
+        Profile("wicked-reports-context", setOf("w_adid", "w_campaignid"), enabled = {
+            it.policy.adTracking.wickedReportsEnabled && wickedReportsKeys.any(it::hasEvidence)
+        }),
+        Profile("hubspot", hubSpotKeys, enabled = { it.policy.adTracking.hubSpotEnabled }),
+        Profile("hyros", hyrosKeys, enabled = {
+            it.policy.adTracking.hyrosEnabled &&
+                (it.hasEvidence("h_ad_id") || it.hasEvidence("h_ga_id")) &&
+                hyrosKeys.count(it::hasEvidence) >= 2
+        }),
+        Profile("rockerbox", rockerboxKeys, enabled = {
+            it.policy.adTracking.rockerboxEnabled && rockerboxKeys.count(it::hasEvidence) >= 2
+        }),
         Profile("instagram", instagramHostTrackingKeys, enabled = { DomainMatchers.isInstagramHost(it.parts.host) }),
         Profile("zillow", zillowHostTrackingKeys, enabled = { DomainMatchers.isZillowHost(it.parts.host) }),
         Profile("redfin", redfinHostTrackingKeys, enabled = { DomainMatchers.isRedfinHost(it.parts.host) }),
@@ -140,7 +168,9 @@ internal object TrackingProfiles {
         })
     )
 
-    fun shouldStrip(key: String, context: TrackingContext): Boolean {
+    fun shouldStrip(key: String, value: String, context: TrackingContext): Boolean {
+        // Only remove the matching occurrence when nbt also carries application data.
+        if (key == "nbt") return context.policy.adTracking.northbeamEnabled && value.startsWith("nb:")
         val matched = profiles.any { profile ->
             (key in profile.keys || profile.prefixes.any(key::startsWith)) && profile.enabled(context)
         }

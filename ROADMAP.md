@@ -1,6 +1,6 @@
 # Truesight Roadmap
 
-Android 0.1.3 is being prepared for F-Droid and Google Play. The product priorities
+Android 0.1.4 is being prepared for F-Droid and Google Play. The product priorities
 are privacy by default, fast local cleaning, understandable controls, and useful
 links that retain their access and application semantics. iOS distribution is a
 separate milestone.

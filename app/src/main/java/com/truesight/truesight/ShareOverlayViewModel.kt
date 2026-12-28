@@ -20,6 +20,7 @@ internal data class ShareOverlayUiState(
     val hasUrlInInput: Boolean? = null,
     val retrying: Boolean = false,
     val progress: ResolutionProgress? = null,
+    val pageChoice: LinkedPageChoice? = null,
     val resolutionUnavailable: Boolean = false
 )
 
@@ -50,6 +51,7 @@ internal class ShareOverlayViewModel(
 
     private fun resolve(firstUrl: String?, retry: Boolean) {
         val requestId = requestTracker.nextRequestId()
+        uiState.pageChoice?.cancelPending()
         resolveJob?.cancel()
         resolveJob = viewModelScope.launch {
             uiState = if (retry) {
@@ -76,6 +78,7 @@ internal class ShareOverlayViewModel(
                     paramsRemoved = cleanResult.paramsRemoved,
                     redirectsFollowed = cleanResult.redirectsFollowed,
                     progress = uiState.progress.takeIf { cleanResult.resolutionUnavailable },
+                    pageChoice = cleanResult.pageChoice(viewModelScope, settingsStore),
                     resolutionUnavailable = cleanResult.resolutionUnavailable
                 )
             }
@@ -87,12 +90,12 @@ internal class ShareOverlayViewModel(
         val initialVersion = versionProvider?.currentVersion()
 
         val initialPolicy = settingsStore.loadPolicy()
-        var cleaned = UrlCleaner.cleanWithResolvedRedirectsWithStats(firstUrl, initialPolicy, onProgress)
+        var cleaned = UrlCleaner.cleanWithResolvedRedirectsWithStats(firstUrl, initialPolicy, onProgress = onProgress)
 
         if (initialVersion != null && versionProvider.currentVersion() != initialVersion) {
             val refreshedPolicy = settingsStore.loadPolicy()
             if (refreshedPolicy != initialPolicy) {
-                cleaned = UrlCleaner.cleanWithResolvedRedirectsWithStats(firstUrl, refreshedPolicy, onProgress)
+                cleaned = UrlCleaner.cleanWithResolvedRedirectsWithStats(firstUrl, refreshedPolicy, onProgress = onProgress)
             }
         }
 
@@ -101,6 +104,7 @@ internal class ShareOverlayViewModel(
 
     fun dismissSheet() {
         requestTracker.nextRequestId()
+        uiState.pageChoice?.cancelPending()
         resolveJob?.cancel()
         uiState = uiState.copy(isSheetOpen = false)
     }

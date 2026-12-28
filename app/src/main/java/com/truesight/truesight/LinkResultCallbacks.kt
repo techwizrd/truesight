@@ -6,6 +6,7 @@ internal data class LinkResultCallbacks(
     val onOpen: () -> Unit,
     val onShareOriginal: () -> Unit,
     val onReport: () -> Unit,
+    val pageChoice: LinkedPageChoice? = null,
     val progress: ResolutionProgress? = null,
     val cancel: (() -> Unit)? = null,
     val retrying: Boolean = false,
@@ -13,4 +14,4 @@ internal data class LinkResultCallbacks(
     val completedCheck: String? = null
 )
 
-internal data class OnlineRetry(val progress: ResolutionProgress?, val active: Boolean, val retry: () -> Unit)
+internal data class OnlineRetry(val progress: ResolutionProgress?, val active: Boolean, val retry: () -> Unit, val choice: LinkedPageChoice? = null)

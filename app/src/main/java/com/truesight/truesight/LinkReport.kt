@@ -33,7 +33,7 @@ internal fun formatLinkReport(result: LinkReportContext, environment: LinkReport
 internal data class IssueDraftLink(val url: String, val copyReport: Boolean)
 
 internal const val MAX_ISSUE_URL_LENGTH = 4000
-private const val ISSUE_ENDPOINT = "https://github.com/techwizrd/truesight/issues/new"
+internal const val ISSUE_ENDPOINT = "https://github.com/techwizrd/truesight/issues/new"
 private const val ISSUE_TITLE = "Link cleaning issue"
 
 internal fun prepareIssueDraft(body: String): IssueDraftLink {

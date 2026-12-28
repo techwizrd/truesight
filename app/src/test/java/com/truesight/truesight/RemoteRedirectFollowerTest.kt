@@ -17,15 +17,8 @@ class RemoteRedirectFollowerTest {
         assertEquals(body, result)
     }
 
-    @Test
-    fun readBodyWithLimitTruncatesWhenOverLimit() {
-        val body = "abcdefghijklmnopqrstuvwxyz"
-
-        val result = RemoteRedirectFollower.readBodyWithLimit(
-            inputStream = ByteArrayInputStream(body.toByteArray()),
-            maxChars = 8
-        )
-
-        assertEquals("abcdefgh", result)
+    @Test(expected = java.io.IOException::class)
+    fun rejectsIncompleteMetadata() {
+        RemoteRedirectFollower.readBodyWithLimit(ByteArrayInputStream("abcdefghi".toByteArray()), maxChars = 8)
     }
 }

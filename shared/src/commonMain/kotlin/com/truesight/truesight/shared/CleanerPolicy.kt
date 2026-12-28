@@ -9,7 +9,14 @@ data class AdTrackingPolicy(
     val twitterEnabled: Boolean = true,
     val linkedInEnabled: Boolean = true,
     val pinterestEnabled: Boolean = true,
-    val snapchatEnabled: Boolean = true
+    val snapchatEnabled: Boolean = true,
+    val tripleWhaleEnabled: Boolean = true,
+    val klaviyoEnabled: Boolean = true,
+    val wickedReportsEnabled: Boolean = true,
+    val hubSpotEnabled: Boolean = true,
+    val northbeamEnabled: Boolean = true,
+    val hyrosEnabled: Boolean = true,
+    val rockerboxEnabled: Boolean = true
 )
 
 data class CleanerPolicy(
@@ -25,9 +32,45 @@ data class CleanerPolicy(
     val ampCacheRedirectEnabled: Boolean = true,
     val ampCacheStripEnabled: Boolean = true,
     val remoteResolutionEnabled: Boolean = false,
+    val followRedirectsEnabled: Boolean = true,
+    val homepageChecksEnabled: Boolean = true,
+    val findLinkedPagesEnabled: Boolean = true,
+    val googleShareUnwrapEnabled: Boolean = true,
+    val redditUnwrapEnabled: Boolean = true,
+    val amazonUnwrapEnabled: Boolean = true,
+    val googleSearchUnwrapEnabled: Boolean = true,
+    val facebookUnwrapEnabled: Boolean = true,
+    val redditPagesEnabled: Boolean = true,
+    val hackerNewsPagesEnabled: Boolean = true,
+    val lobstersPagesEnabled: Boolean = true,
+    val blueskyPagesEnabled: Boolean = true,
     val adTracking: AdTrackingPolicy = AdTrackingPolicy(),
     val utmTrackingStripEnabled: Boolean = true
 ) {
+    val canFollowRedirects get() = remoteResolutionEnabled && followRedirectsEnabled
+    val canCheckHomepages get() = remoteResolutionEnabled && homepageChecksEnabled
+    val canFindPages get() = remoteResolutionEnabled && findLinkedPagesEnabled
+
+    fun canFindPageForHost(host: String): Boolean = canFindPages && pagesEnabledFor(host)
+
+    private fun pagesEnabledFor(host: String): Boolean = when {
+        DomainMatchers.isRedditHost(host) -> redditPagesEnabled
+        host == "news.ycombinator.com" -> hackerNewsPagesEnabled
+        host == "lobste.rs" -> lobstersPagesEnabled
+        host == "bsky.app" -> blueskyPagesEnabled
+        else -> false
+    }
+
+    fun canUnwrap(host: String): Boolean = when {
+        DomainMatchers.isGoogleShareHost(host) -> googleShareUnwrapEnabled
+        DomainMatchers.isRedditHost(host) -> redditUnwrapEnabled
+        DomainMatchers.isAmazonHost(host) -> amazonUnwrapEnabled
+        DomainMatchers.isGoogleSearchHost(host) -> googleSearchUnwrapEnabled
+        host == "l.facebook.com" || host == "lm.facebook.com" -> facebookUnwrapEnabled
+        DomainMatchers.isAmpCacheHost(host) -> ampCacheRedirectEnabled
+        else -> false
+    }
+
     fun isRedirectEnabledForHost(host: String): Boolean {
         return resolveHostPolicy(host) { it.redirectEnabled(this) }
     }
@@ -66,12 +109,12 @@ data class CleanerPolicy(
             ),
             HostPolicyRule(
                 matches = DomainMatchers::isInstagramHost,
-                redirectEnabled = { it.instagramRedirectEnabled },
+                redirectEnabled = { true },
                 stripEnabled = { it.instagramStripEnabled }
             ),
             HostPolicyRule(
                 matches = DomainMatchers::isAmpCacheHost,
-                redirectEnabled = { it.ampCacheRedirectEnabled },
+                redirectEnabled = { true },
                 stripEnabled = { it.ampCacheStripEnabled }
             )
         )

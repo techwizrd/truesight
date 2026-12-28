@@ -17,11 +17,12 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-internal data class ResolutionProgress(val host: String, val redirects: Int, val homepage: Boolean = false)
+internal data class ResolutionProgress(val host: String, val redirects: Int, val homepage: Boolean = false, val metadata: Boolean = false)
 
 /** No persistent URL storage, cookies, credentials, proxy routing, or URL logging. */
 object RemoteRedirectFollower : RedirectFollower {
@@ -32,8 +33,9 @@ object RemoteRedirectFollower : RedirectFollower {
     private val lock = Any()
     private var generation = 0L
     private val sessions = mutableSetOf<ResolutionSession>()
-    private val cache = object : LinkedHashMap<Pair<String, CleanerPolicy>, CacheEntry>(cacheCapacity, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, CleanerPolicy>, CacheEntry>?): Boolean = size > cacheCapacity
+    private data class CacheKey(val url: String, val policy: CleanerPolicy, val linkedPage: Boolean)
+    private val cache = object : LinkedHashMap<CacheKey, CacheEntry>(cacheCapacity, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, CacheEntry>?): Boolean = size > cacheCapacity
     }
     private val softwareCache = object : LinkedHashMap<String, SoftwareCacheEntry>(cacheCapacity, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SoftwareCacheEntry>?): Boolean = size > cacheCapacity
@@ -62,8 +64,14 @@ object RemoteRedirectFollower : RedirectFollower {
         val resolvedUrl: String,
         val redirectCount: Int,
         val unavailable: Boolean = false,
-        val detectedSoftware: Set<SiteSoftware> = emptySet()
-    )
+        val detectedSoftware: Set<SiteSoftware> = emptySet(),
+        val linkedPage: String? = null,
+        val paramsRemoved: Int = 0,
+        val homepageFailed: Boolean = false,
+        val metadataFailed: Boolean = false
+    ) {
+        internal val cacheable get() = !unavailable && !metadataFailed
+    }
 
     override fun follow(url: String, policy: CleanerPolicy): String = followWithResult(url, policy).resolvedUrl
 
@@ -76,9 +84,16 @@ object RemoteRedirectFollower : RedirectFollower {
         policy: CleanerPolicy,
         callFactory: Call.Factory = client,
         expectedGeneration: Long = currentGeneration(),
+        linkedPage: Boolean = false,
+        timeoutMs: Long = totalTimeoutMs,
         onProgress: (ResolutionProgress) -> Unit = {}
-    ): RedirectFollowResult = suspendCancellableCoroutine { continuation ->
-        val session = ResolutionSession(callFactory, expectedGeneration, onProgress)
+    ): RedirectFollowResult {
+        val session = ResolutionSession(callFactory, expectedGeneration, onProgress, linkedPage)
+        return withTimeoutOrNull(timeoutMs) { awaitResolution(url, policy, session) }
+            ?: session.fallback ?: RedirectFollowResult(url, 0, unavailable = true)
+    }
+
+    private suspend fun awaitResolution(url: String, policy: CleanerPolicy, session: ResolutionSession): RedirectFollowResult = suspendCancellableCoroutine { continuation ->
         try {
             val future = executor.submit {
                 val result = resolve(url, policy, session)
@@ -106,9 +121,18 @@ object RemoteRedirectFollower : RedirectFollower {
         active.forEach { it.cancel() }
     }
 
+    private fun resolveTarget(url: String, policy: CleanerPolicy, session: ResolutionSession): RemoteRedirectResolver.FollowResult {
+        val network = RemoteRedirectResolver.RedirectNetworkClient { fetchLocation(session, it) }
+        return if (session.linkedPage) {
+            RemoteRedirectResolver.followLinkedPage(url, policy, network)
+        } else {
+            RemoteRedirectResolver.followWithResult(url, policy, network, session::fetchPostMetadata, beforeMetadata = session::beforeMetadata)
+        }
+    }
+
     private fun resolve(url: String, policy: CleanerPolicy, session: ResolutionSession): RedirectFollowResult {
         if (!policy.remoteResolutionEnabled) return RedirectFollowResult(url, 0)
-        val key = url to policy
+        val key = CacheKey(url, policy, session.linkedPage)
         val startGeneration = synchronized(lock) {
             if (session.generation != generation || session.cancelled) {
                 return RedirectFollowResult(url, 0, unavailable = true)
@@ -118,32 +142,35 @@ object RemoteRedirectFollower : RedirectFollower {
             generation
         }
         return try {
-            val resolved = RemoteRedirectResolver.followWithResult(
-                url,
-                policy,
-                RemoteRedirectResolver.RedirectNetworkClient { fetchLocation(session, it) },
-                RemoteRedirectResolver.BodyFetcher { session.fetchPostMetadata(it) }
-            )
+            val resolved = resolveTarget(url, policy, session)
+            if (resolved.rejectedDestination) throw IOException("Invalid embedded redirect")
             val candidate = UrlCleanerCore.clean(resolved.resolvedUrl, policy)
-            val detection = if (SiteSoftwareProfiles.needsDetection(candidate, policy)) {
+            val result = RedirectFollowResult(
+                resolved.resolvedUrl,
+                resolved.redirectCount,
+                paramsRemoved = resolved.paramsRemoved,
+                linkedPage = resolved.linkedPage?.takeIf { NetworkDestinationPolicy.parse(it) != null },
+                metadataFailed = resolved.metadataFailed
+            )
+            val detection = if (needsHomepage(candidate, policy)) {
+                session.fallback = result.copy(unavailable = true, homepageFailed = true)
                 try {
-                    detectSoftware(session, candidate) to false
+                    detectSoftware(session, candidate, policy.canFollowRedirects) to false
                 } catch (_: IOException) {
                     null to true
                 }
             } else {
                 null to false
             }
-            RedirectFollowResult(
-                resolved.resolvedUrl,
-                resolved.redirectCount,
+            result.copy(
                 unavailable = detection.second,
+                homepageFailed = detection.second,
                 detectedSoftware = detection.first?.software.orEmpty()
-            ).also { result ->
+            ).also { completed ->
                 synchronized(lock) {
-                    if (generation == startGeneration && session.canCache && !result.unavailable) {
+                    if (generation == startGeneration && !session.cancelled && completed.cacheable) {
                         val expiresAt = cacheTimeNanos() + TimeUnit.MINUTES.toNanos(10)
-                        cache[key] = CacheEntry(result, minOf(expiresAt, detection.first?.expiresAt ?: expiresAt))
+                        cache[key] = CacheEntry(completed, minOf(expiresAt, detection.first?.expiresAt ?: expiresAt))
                     }
                 }
             }
@@ -155,14 +182,16 @@ object RemoteRedirectFollower : RedirectFollower {
         }
     }
 
-    private fun detectSoftware(session: ResolutionSession, url: String): SoftwareCacheEntry {
+    private fun needsHomepage(url: String, policy: CleanerPolicy) = policy.canCheckHomepages && SiteSoftwareProfiles.needsDetection(url, policy)
+
+    private fun detectSoftware(session: ResolutionSession, url: String, followRedirects: Boolean): SoftwareCacheEntry {
         val target = NetworkDestinationPolicy.parse(url) ?: throw IOException("Unsafe destination")
         val homepage = target.newBuilder().encodedPath("/").query(null).fragment(null).build()
         val key = homepage.toString()
         synchronized(lock) {
             softwareCache[key]?.takeIf { it.expiresAt > cacheTimeNanos() }?.let { return it }
         }
-        val software = HomepageSoftwareDetector.detect(homepage) { session.request(it, homepage = true) }
+        val software = HomepageSoftwareDetector.detect(homepage, followRedirects) { session.request(it, homepage = true) }
         val entry = SoftwareCacheEntry(software, cacheTimeNanos() + TimeUnit.MINUTES.toNanos(10))
         synchronized(lock) {
             if (session.generation != generation || session.cancelled) throw IOException("Detection cancelled")
@@ -208,18 +237,20 @@ object RemoteRedirectFollower : RedirectFollower {
     private class ResolutionSession(
         private val callFactory: Call.Factory = client,
         val generation: Long = currentGeneration(),
-        private val onProgress: (ResolutionProgress) -> Unit = {}
+        private val onProgress: (ResolutionProgress) -> Unit = {},
+        val linkedPage: Boolean = false
     ) {
-        private var metadataFailed = false
-        val canCache: Boolean get() = !cancelled && !metadataFailed
+        // Publish the last usable result before optional I/O, including for coroutine timeouts.
+        @Volatile var fallback: RedirectFollowResult? = null
 
-        // A blocked Reddit JSON endpoint must not discard a working permalink.
-        // Leave the result uncached so a later share can retry the optional lookup.
+        fun beforeMetadata(post: RemoteRedirectResolver.FollowResult) {
+            fallback = RedirectFollowResult(post.resolvedUrl, post.redirectCount, paramsRemoved = post.paramsRemoved, metadataFailed = true)
+        }
+
         fun fetchPostMetadata(url: String): String? = try {
             fetchBody(this, url)
         } catch (error: IOException) {
             if (cancelled) throw error
-            metadataFailed = true
             null
         }
 
@@ -238,6 +269,7 @@ object RemoteRedirectFollower : RedirectFollower {
         fun request(url: String, homepage: Boolean = false, body: Boolean = false): okhttp3.Response {
             val target = NetworkDestinationPolicy.parse(url) ?: throw IOException("Unsafe destination")
             checkActive(deadline - System.nanoTime())
+            if (body) onProgress(ResolutionProgress(target.host, 0, metadata = true))
             if (!body) {
                 onProgress(ResolutionProgress(target.host, nextHop, homepage))
                 if (!homepage) nextHop++
@@ -279,6 +311,7 @@ object RemoteRedirectFollower : RedirectFollower {
                 if (charsRead == -1) break
                 content.append(buffer, 0, charsRead)
             }
+            if (reader.read() != -1) throw IOException("Incomplete post metadata")
             content.toString()
         }
     }

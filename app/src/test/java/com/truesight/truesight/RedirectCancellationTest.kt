@@ -23,6 +23,76 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RedirectCancellationTest {
+    @Test fun homepageAndRedirectPermissionsAreIndependent() = runBlocking {
+        val url = "https://shop.example/products/item?_pos=1"
+        val requests = mutableListOf<String>()
+        val factory = Call.Factory {
+            requests += it.url.toString()
+            ImmediateCall(it, "/welcome")
+        }
+        RemoteRedirectFollower.followCancellable(url, policy.copy(homepageChecksEnabled = false), factory)
+        assertTrue(requests.isEmpty())
+        RemoteRedirectFollower.followCancellable(url, policy.copy(followRedirectsEnabled = false), factory)
+        assertEquals(listOf("https://shop.example/"), requests)
+    }
+
+    @Test fun retryingMetadataNeverSelectsOrFetchesThePage() = runBlocking {
+        val post = "https://www.reddit.com/r/example/comments/123/story/"
+        val page = "https://example.com/story"
+        var current = policy
+        val store = object : com.truesight.truesight.shared.CleanerPolicyStore {
+            override fun loadPolicy() = current
+            override fun savePolicy(policy: CleanerPolicy) {
+                current = policy
+            }
+        }
+        val requests = mutableListOf<String>()
+        val choice = LinkedPageChoice(this, store, post, UrlCleaner.CleanedLinkResult(post, 0, 0, metadataFailed = true)) { url, _, _, _ ->
+            requests += url
+            UrlCleaner.CleanedLinkResult(post, 0, 0, linkedPage = page)
+        }
+        assertEquals(PageCheck.MetadataFailed, choice.check)
+        choice.requestPage()
+        kotlinx.coroutines.yield()
+        assertEquals(listOf(post), requests)
+        assertEquals(page, choice.destination)
+        assertEquals(null, choice.selected)
+        current = policy.copy(remoteResolutionEnabled = false)
+        choice.requestPage()
+        kotlinx.coroutines.yield()
+        assertEquals(listOf(post), requests)
+    }
+
+    @Test fun linkedPageNeedsExplicitSelectionAndUsesSeparateCache() = runBlocking {
+        val post = "https://www.reddit.com/r/example/comments/123/story/"
+        val page = "https://go.example/article"
+        val end = "https://example.com/article?id=42&utm_medium=post"
+        val calls = mutableListOf<String>()
+        val factory = Call.Factory {
+            calls += it.url.toString()
+            when {
+                it.url.encodedPath.endsWith(".json") -> ImmediateCall(
+                    it,
+                    null,
+                    payload = """[{"data":{"children":[{"kind":"t3","data":{"id":"123","url":"$page"}}]}}]"""
+                )
+                it.url.host == "go.example" -> ImmediateCall(it, end)
+                else -> ImmediateCall(it, null)
+            }
+        }
+        val result = RemoteRedirectFollower.followCancellable(post, policy, factory)
+        assertEquals(post, result.resolvedUrl)
+        assertEquals(page, result.linkedPage)
+        assertEquals(0, result.redirectCount)
+        RemoteRedirectFollower.followCancellable(page, policy, factory)
+        assertEquals(2, calls.size)
+        val linked = RemoteRedirectFollower.followCancellable(page, policy, factory, linkedPage = true)
+        assertEquals(listOf(page, "https://example.com/article?id=42"), calls.takeLast(2))
+        assertEquals(1, linked.paramsRemoved)
+        assertEquals(1, linked.redirectCount)
+        assertEquals("https://example.com/article?id=42", UrlCleaner.clean(linked.resolvedUrl, policy))
+    }
+
     private val policy = CleanerPolicy(remoteResolutionEnabled = true)
 
     @After fun clearCache() {
@@ -160,10 +230,10 @@ class RedirectCancellationTest {
                 ImmediateCall(it, redirects[it.url.toString()])
             }
             val result = RemoteRedirectFollower.followCancellable(start, policy, factory)
-            assertEquals(destination, result.resolvedUrl)
+            assertEquals("https://publisher.example/story?id=42", result.resolvedUrl)
             assertEquals(3, result.redirectCount)
             assertFalse(result.unavailable)
-            assertEquals(listOf(start, ad, intermediate, destination), requested)
+            assertEquals(listOf(start, ad, intermediate, result.resolvedUrl), requested)
             assertEquals("https://publisher.example/story?id=42", UrlCleaner.clean(result.resolvedUrl, policy))
             assertEquals(result, RemoteRedirectFollower.followCancellable(start, policy, factory))
             assertEquals(4, requested.size)
@@ -288,13 +358,128 @@ class RedirectCancellationTest {
     private class ImmediateCall(
         request: Request,
         private val location: String?,
-        private val status: Int = if (location == null) 200 else 302
+        private val status: Int = if (location == null) 200 else 302,
+        private val payload: String = ""
     ) : TestCall(request) {
         override fun execute(): Response = Response.Builder().request(request()).protocol(Protocol.HTTP_1_1)
             .code(status).message("Response")
             .apply { if (location != null) header("Location", location) }
-            .body("".toResponseBody()).build()
+            .body(payload.toResponseBody()).build()
         override fun cancel() = Unit
         override fun isCanceled() = false
+    }
+
+    @Test fun metadataDeadlineKeepsPermalink() = runBlocking {
+        val start = "https://www.reddit.com/r/example/s/abc"
+        val post = "https://www.reddit.com/r/example/comments/123/story/"
+        val started = CountDownLatch(1)
+        val factory = Call.Factory {
+            when {
+                it.url.toString() == start -> ImmediateCall(it, post)
+                it.url.encodedPath.endsWith(".json") -> BlockingCall(it, started, CountDownLatch(1))
+                else -> ImmediateCall(it, null)
+            }
+        }
+        val result = RemoteRedirectFollower.followCancellable(start, policy, factory, timeoutMs = 500)
+        assertEquals(0L, started.count)
+        assertEquals(post, result.resolvedUrl)
+        assertEquals(1, result.redirectCount)
+        assertTrue(result.metadataFailed)
+        assertFalse(result.cacheable)
+    }
+
+    @Test fun policyChangeWhileResolvingCannotPublishALatePage() = runBlocking {
+        var current = policy
+        val settings = object : com.truesight.truesight.shared.CleanerPolicyStore {
+            override fun loadPolicy() = current
+            override fun savePolicy(policy: CleanerPolicy) {
+                current = policy
+            }
+        }
+        val post = "https://news.ycombinator.com/item?id=123"
+        val target = "https://example.com/story"
+        val initial = UrlCleaner.CleanedLinkResult(post, 0, 0, linkedPage = target)
+        val result = kotlinx.coroutines.CompletableDeferred<UrlCleaner.CleanedLinkResult>()
+        val choice = LinkedPageChoice(this, settings, post, initial) { _, _, _, _ -> result.await() }
+        choice.requestPage()
+        kotlinx.coroutines.yield()
+        assertEquals(PageCheck.Checking, choice.check)
+        current = policy.copy(remoteResolutionEnabled = false)
+        result.complete(UrlCleaner.CleanedLinkResult(target, 0, 0))
+        kotlinx.coroutines.yield()
+        assertEquals(null, choice.selected)
+        assertEquals(PageCheck.Idle, choice.check)
+    }
+
+    @Test fun homepageDeadlineKeepsCleanedRedirect() = runBlocking {
+        val start = "https://amzn.to/optional"
+        val end = "https://shop.example/product?_pos=2"
+        val factory = Call.Factory {
+            when (it.url.toString()) {
+                start -> ImmediateCall(it, "$end&utm_source=ad")
+                end -> ImmediateCall(it, null)
+                else -> BlockingCall(it, CountDownLatch(1), CountDownLatch(1))
+            }
+        }
+        val result = RemoteRedirectFollower.followCancellable(start, policy, factory, timeoutMs = 500)
+        assertEquals(end, result.resolvedUrl)
+        assertEquals(1, result.paramsRemoved)
+        assertTrue(result.homepageFailed)
+        assertFalse(result.cacheable)
+    }
+
+    @Test fun cleansBeforeFollowingNextRedirect() = runBlocking {
+        val calls = mutableListOf<String>()
+        val start = "https://amzn.to/abc"
+        val page = "https://example.com/product?id=5"
+        val factory = Call.Factory {
+            calls += it.url.toString()
+            ImmediateCall(it, if (it.url.toString() == start) "$page&utm_source=ad&tw_adid=42" else null)
+        }
+        val result = RemoteRedirectFollower.followCancellable(start, policy, factory)
+        assertEquals(page, UrlCleaner.clean(result.resolvedUrl, policy))
+        assertEquals(listOf(start, page), calls)
+    }
+
+    @Test fun oversizePostRemainsRetryable() = runBlocking {
+        val post = "https://www.reddit.com/r/example/comments/123/story/"
+        val body = """[{"data":{"children":[{"kind":"t3","data":{"id":"123","url":"https://example.com/page"}}]}},{"data":"${"a".repeat(270000)}"}]"""
+        val factory = Call.Factory { ImmediateCall(it, null, payload = body) }
+        val result = RemoteRedirectFollower.followCancellable(post, policy, factory)
+        assertTrue(result.metadataFailed)
+        assertFalse(result.cacheable)
+    }
+
+    @Test fun rejectsMismatchedRedditPost() = runBlocking {
+        val post = "https://www.reddit.com/r/example/comments/123/story/"
+        val body = """[{"data":{"children":[{"kind":"t3","data":{"id":"999","url":"https://example.com/unrelated"}}]}}]"""
+        val factory = Call.Factory { ImmediateCall(it, null, payload = body) }
+        val result = RemoteRedirectFollower.followCancellable(post, policy, factory)
+        assertTrue(result.metadataFailed)
+        assertEquals(null, result.linkedPage)
+    }
+
+    @Test fun rejectsEmbeddedHttpInALaterHop() = runBlocking {
+        val start = "https://page.example/link"
+        val wrapper = "https://www.google.com/url?q=http%3A%2F%2Fexample.com%2Farticle"
+        val calls = mutableListOf<String>()
+        val factory = Call.Factory {
+            calls += it.url.toString()
+            ImmediateCall(it, wrapper)
+        }
+        val result = RemoteRedirectFollower.followCancellable(start, policy, factory, linkedPage = true)
+        assertTrue(result.unavailable)
+        assertEquals(listOf(start), calls)
+    }
+
+    @Test fun rejectsEmbeddedHttpPage() = runBlocking {
+        val post = "https://www.reddit.com/r/example/comments/123/story/"
+        val wrapper = "https://www.google.com/url?q=http%3A%2F%2Fexample.com%2Farticle"
+        val body = """[{"data":{"children":[{"kind":"t3","data":{"id":"123","url":"$wrapper"}}]}}]"""
+        val factory = Call.Factory { ImmediateCall(it, null, payload = body) }
+        val lookup = RemoteRedirectFollower.followCancellable(post, policy, factory)
+        val target = requireNotNull(lookup.linkedPage)
+        val page = UrlCleaner.cleanWithResolvedRedirectsWithStats(target, policy, true) {}
+        assertTrue(page.resolutionUnavailable)
     }
 }

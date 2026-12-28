@@ -40,11 +40,18 @@ https://example.com/article?id=42
 - Reddit-aware behavior:
   - resolves short/share links to canonical comment permalinks
   - preserves Reddit permalinks for self/internal media posts
-  - resolves to destination URLs only for external link posts
+  - keeps the post selected and checks its external destination only when you choose “Linked page”
+- Offers the same choice for Hacker News and Lobsters stories and Bluesky external link cards. With online checks enabled, only public post metadata is needed to discover these links. Comments, quoted posts, and links in arbitrary text are ignored.
 - Domain-aware stripping for Amazon, Instagram, Medium, Reddit, Zillow, Redfin, and more.
-- Local-only cleaning remains available by turning off online resolution in Settings.
+- Turn off **Online checks** for local cleaning. Embedded redirects and tracking parameters can still be removed. Turning checks back on restores your choices, even after a restart.
+- Control **Follow redirects**, **Check site homepages** and **Find linked pages** separately. Service pages let you customize individual rules, including Reddit redirects and post lookups independently.
 - Android share-overlay for one-step cleaning from other apps.
 - Per-domain and per-vendor policy controls in Settings.
+
+Under **Settings → Ad tracking vendors**, you can independently turn off
+cleaning for Triple Whale, Klaviyo, Wicked Reports, HubSpot Ads, Northbeam,
+HYROS and Rockerbox. All seven switches are on by default. These rules work
+offline and also apply to redirect destinations without extra network requests.
 
 ## Share a link to Truesight
 
@@ -182,7 +189,7 @@ signed APK against that rebuild before attaching installable artifacts. Run
 submitting the recipe to F-Droid. See [release instructions](fdroid/README.md)
 for signing setup, checks, and remaining publication gates.
 
-Android 0.1.3 is in release preparation. See [ROADMAP.md](ROADMAP.md) for
+Android 0.1.4 is in release preparation. See [ROADMAP.md](ROADMAP.md) for
 verified changes and remaining store, signing, and device-testing gates.
 
 ## License

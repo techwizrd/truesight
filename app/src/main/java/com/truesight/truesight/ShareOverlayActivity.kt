@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -96,13 +97,17 @@ internal fun ShareOverlaySheet(
     if (!uiState.isSheetOpen) return
     val density = LocalDensity.current
     val screenHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val contentState = contentStateFor(uiState)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         modifier = Modifier.navigationBarsPadding()
     ) {
+        // With motion disabled, a result arriving during show() can leave Material
+        // at the old loading height. Commit that first layout before resizing it.
+        val initial = remember { contentStateFor(uiState) }
+        val opening = sheetState.currentValue == SheetValue.Hidden && !motionEnabled()
+        val contentState = if (opening) initial else contentStateFor(uiState)
         val completed = rememberCompletedCheck(contentState == ShareSheetContentState.Cleaning || uiState.retrying, uiState.progress)
         Box(if (completed == null || uiState.resolutionUnavailable) Modifier.animateContentSize() else Modifier) {
             if (contentState == ShareSheetContentState.Ready) {
@@ -117,7 +122,7 @@ internal fun ShareOverlaySheet(
                         uiState.resolutionUnavailable
                     ),
                     completedCheck = completed,
-                    online = OnlineRetry(uiState.progress, uiState.retrying, onRetry),
+                    online = OnlineRetry(uiState.progress, uiState.retrying, onRetry, uiState.pageChoice),
                     maxHeight = screenHeightDp * 0.85f,
                     onDismiss = onDismiss,
                     onReport = onReport

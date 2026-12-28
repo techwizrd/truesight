@@ -2,7 +2,6 @@ package com.truesight.truesight
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import com.truesight.truesight.shared.UrlCleanerCore
 
 object UrlCleaner {
@@ -10,7 +9,10 @@ object UrlCleaner {
         val cleanedUrl: String,
         val paramsRemoved: Int,
         val redirectsFollowed: Int,
-        val resolutionUnavailable: Boolean = false
+        val resolutionUnavailable: Boolean = false,
+        val linkedPage: String? = null,
+        val metadataFailed: Boolean = false,
+        val homepageFailed: Boolean = false
     )
 
     fun clean(url: String): String {
@@ -42,6 +44,7 @@ object UrlCleaner {
     internal suspend fun cleanWithResolvedRedirectsWithStats(
         url: String,
         policy: CleanerPolicy,
+        linkedPage: Boolean = false,
         onProgress: (ResolutionProgress) -> Unit
     ): CleanedLinkResult {
         val networkGeneration = if (policy.remoteResolutionEnabled) RemoteRedirectFollower.currentGeneration() else 0L
@@ -50,15 +53,28 @@ object UrlCleaner {
             if (!policy.remoteResolutionEnabled) {
                 return@withContext CleanedLinkResult(local.cleanedUrl, local.paramsRemoved, 0)
             }
-            val followed = withTimeoutOrNull(RemoteRedirectFollower.totalTimeoutMs) {
-                RemoteRedirectFollower.followCancellable(local.cleanedUrl, policy, expectedGeneration = networkGeneration, onProgress = onProgress)
-            } ?: RemoteRedirectFollower.RedirectFollowResult(local.cleanedUrl, 0, unavailable = true)
+            if (linkedPage && NetworkDestinationPolicy.parse(local.cleanedUrl) == null) {
+                return@withContext CleanedLinkResult(url, 0, 0, resolutionUnavailable = true)
+            }
+            val followed = RemoteRedirectFollower.followCancellable(
+                local.cleanedUrl,
+                policy,
+                expectedGeneration = networkGeneration,
+                linkedPage = linkedPage,
+                onProgress = onProgress
+            )
             val final = UrlCleanerCore.cleanWithDetectedSoftware(followed.resolvedUrl, policy, followed.detectedSoftware)
+            if (linkedPage && NetworkDestinationPolicy.parse(final.cleanedUrl) == null) {
+                return@withContext CleanedLinkResult(url, 0, 0, resolutionUnavailable = true)
+            }
             CleanedLinkResult(
                 cleanedUrl = final.cleanedUrl,
-                paramsRemoved = local.paramsRemoved + final.paramsRemoved,
+                paramsRemoved = local.paramsRemoved + followed.paramsRemoved + final.paramsRemoved,
+                homepageFailed = followed.homepageFailed,
                 redirectsFollowed = followed.redirectCount,
-                resolutionUnavailable = followed.unavailable
+                resolutionUnavailable = followed.unavailable,
+                linkedPage = followed.linkedPage,
+                metadataFailed = followed.metadataFailed
             )
         }
     }

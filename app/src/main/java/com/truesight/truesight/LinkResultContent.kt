@@ -2,6 +2,9 @@ package com.truesight.truesight
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,10 +77,13 @@ internal fun ReadyResult(
     completedCheck: String?,
     online: OnlineRetry
 ) {
+    val pageChoice = online.choice
+    val current = pageChoice?.selected ?: result
     val context = LocalContext.current
-    var busy by remember(result) { mutableStateOf(false) }
+    var busy by remember(current) { mutableStateOf(false) }
     fun perform(action: () -> Boolean) {
         if (busy) return
+        pageChoice?.cancelPending()
         busy = true
         if (action()) onDismiss?.invoke() else busy = false
     }
@@ -88,21 +94,23 @@ internal fun ReadyResult(
         }
     }
     val actions = LinkResultCallbacks(
-        onShare = { perform { shareCleanedUrl(context, result.cleanedUrl, onEdit != null) } },
-        onCopy = { perform { copyCleanedUrl(context, result.cleanedUrl) } },
-        onOpen = { perform { openCleanedUrl(context, result.cleanedUrl, onEdit != null) } },
-        onShareOriginal = { perform { shareOriginalUrl(context, result.originalUrl, onEdit != null) } },
-        onReport = { if (!busy) onReport(result) },
-        completedCheck = completedCheck.takeUnless { result.resolutionUnavailable || result.originalUrl == result.cleanedUrl },
+        pageChoice = pageChoice,
+        onShare = { perform { shareCleanedUrl(context, current.cleanedUrl, onEdit != null) } },
+        onCopy = { perform { copyCleanedUrl(context, current.cleanedUrl) } },
+        onOpen = { perform { openCleanedUrl(context, current.cleanedUrl, onEdit != null) } },
+        onShareOriginal = { perform { shareOriginalUrl(context, current.originalUrl, onEdit != null) } },
+        onReport = { if (!busy) onReport(current) },
+        completedCheck = completedCheck.takeUnless { pageChoice?.hasSwitched == true || current.resolutionUnavailable || current.originalUrl == current.cleanedUrl },
         progress = online.progress,
         cancel = onDismiss ?: onEdit,
         retrying = online.active,
         onRetry = { if (!busy) online.retry() }
     )
     val prefix = if (onEdit == null) "share_overlay_action_" else "cleaner_action_"
-    LinkResultSheetContent(result, maxHeight, actions, !busy, prefix, onEdit)
+    LinkResultSheetContent(current, maxHeight, actions, !busy, prefix, onEdit)
 }
 
+private const val SELECTION_FADE_MS = 160
 private const val LARGE_RESULT_FONT_SCALE = 1.8f
 private val actionGap = 8.dp
 private val actionHeight = 48.dp
@@ -119,6 +127,8 @@ private fun minimumActionWidth(labels: List<String>): Dp {
 
 @Composable
 private fun actionLabels() = listOf(stringResource(R.string.share), stringResource(R.string.copy), stringResource(R.string.open))
+
+private fun scrollEntireResult(remaining: Dp, compact: Boolean, editor: Boolean, largeText: Boolean): Boolean = compact && (editor || remaining < (if (largeText) 200.dp else 120.dp))
 
 @Composable
 internal fun LinkResultSheetContent(
@@ -138,8 +148,9 @@ internal fun LinkResultSheetContent(
         // Reserve space for the label and several lines of the destination even
         // when actions wrap. On short screens let the entire result scroll.
         val remaining = this.maxHeight - footer
-        val compact = this.maxHeight < 280.dp || remaining < (if (largeText) 320.dp else 160.dp)
-        val scrollAll = compact && (onEdit != null || remaining < (if (largeText) 200.dp else 120.dp))
+        val largeSelector = largeText && actions.pageChoice?.destination != null
+        val compact = largeSelector || this.maxHeight < 280.dp || remaining < (if (largeText) 320.dp else 160.dp)
+        val scrollAll = largeSelector || scrollEntireResult(remaining, compact, onEdit != null, largeText)
         val outer = if (scrollAll) Modifier.verticalScroll(rememberScrollState()) else Modifier
         Column(
             outer.padding(bottom = if (compact) 8.dp else 24.dp),
@@ -149,7 +160,7 @@ internal fun LinkResultSheetContent(
             val content = if (scrollAll) Modifier else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
             Column(content, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (compact) LinkResultHeader(result, actions, enabled)
-                LinkResultComparison(result, actions)
+                ResultDetails(result, actions, enabled)
             }
             LinkResultActions(actions, enabled, tagPrefix)
             if (onEdit != null) {
@@ -159,6 +170,14 @@ internal fun LinkResultSheetContent(
             }
         }
     }
+}
+
+@Composable
+private fun ResultDetails(result: LinkReportContext, actions: LinkResultCallbacks, enabled: Boolean) {
+    val choice = actions.pageChoice
+    if (choice?.destination != null) PageSelector(choice, enabled)
+    LinkResultComparison(result, actions)
+    if (choice != null && choice.check != PageCheck.Idle) PageStatus(choice)
 }
 
 @Composable
@@ -172,9 +191,9 @@ internal fun LinkResultHeader(result: LinkReportContext, actions: LinkResultCall
                 else -> cleanedSummaryText(LocalContext.current, result.paramsRemoved, result.redirectsFollowed)
             },
             previous = actions.completedCheck,
-            modifier = Modifier.weight(1f).semantics {
+            modifier = Modifier.weight(1f).selectionFade(actions.pageChoice).semantics {
                 heading()
-                liveRegion = LiveRegionMode.Polite
+                if (actions.pageChoice?.destination == null) liveRegion = LiveRegionMode.Polite
             }
         )
         LinkResultExtras(enabled, actions.onShareOriginal, actions.onReport)
@@ -184,7 +203,7 @@ internal fun LinkResultHeader(result: LinkReportContext, actions: LinkResultCall
 @Composable
 internal fun LinkResultComparison(result: LinkReportContext, actions: LinkResultCallbacks, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Destination(result)
+        Destination(result, actions.pageChoice)
         if (result.resolutionUnavailable) RetryStatus(actions)
         if (result.cleanedUrl != result.originalUrl) {
             val required = remember(result) {
@@ -215,9 +234,9 @@ internal fun LinkResultComparison(result: LinkReportContext, actions: LinkResult
 }
 
 @Composable
-private fun Destination(result: LinkReportContext) {
+private fun Destination(result: LinkReportContext, choice: LinkedPageChoice?) {
     val url = result.cleanedUrl
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(Modifier.fillMaxWidth().selectionFade(choice), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (result.resolutionUnavailable) {
                 Text(
@@ -225,12 +244,47 @@ private fun Destination(result: LinkReportContext) {
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
-            } else if (url != result.originalUrl) {
-                Text(stringResource(R.string.cleaned_url), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            } else if (url != result.originalUrl || choice?.destination != null) {
+                DestinationLabel(choice, url)
             }
             SelectableUrl(url, Modifier.testTag("result_cleaned_url"), style = MaterialTheme.typography.bodyLarge)
         }
     }
+}
+
+@Composable
+private fun DestinationLabel(choice: LinkedPageChoice?, url: String) {
+    val label = when {
+        choice?.selected != null -> R.string.cleaned_page
+        choice?.destination != null -> choice.source.cleanedLabel
+        else -> R.string.cleaned_url
+    }
+    val modifier = if (choice?.destination == null) {
+        Modifier
+    } else {
+        Modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            stateDescription = url.toUri().host.orEmpty()
+        }
+    }
+    Text(stringResource(label), modifier, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+// Keep one native URL view and one heading in the accessibility tree throughout the transition.
+@Composable
+private fun Modifier.selectionFade(choice: LinkedPageChoice?): Modifier {
+    if (choice?.destination == null || !motionEnabled()) return this
+    val linked = choice.selected != null
+    var previous by remember(choice) { mutableStateOf(linked) }
+    val opacity = remember { Animatable(1f) }
+    LaunchedEffect(linked) {
+        if (previous != linked) {
+            previous = linked
+            opacity.snapTo(0f)
+            opacity.animateTo(1f, tween(SELECTION_FADE_MS))
+        }
+    }
+    return graphicsLayer { alpha = opacity.value }
 }
 
 @Composable
@@ -290,7 +344,13 @@ private fun RetryStatus(actions: LinkResultCallbacks) {
     val retry = stringResource(R.string.retry_online)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            stringResource(if (actions.retrying) R.string.checking_again else R.string.resolution_unavailable),
+            stringResource(
+                when {
+                    actions.retrying -> R.string.checking_again
+                    actions.progress?.homepage == true -> R.string.homepage_failed
+                    else -> R.string.resolution_unavailable
+                }
+            ),
             modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant

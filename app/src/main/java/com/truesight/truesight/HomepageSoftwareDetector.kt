@@ -12,11 +12,12 @@ internal object HomepageSoftwareDetector {
     private const val maxHomepageBytes = 256 * 1024
     private val redirectCodes = setOf(301, 302, 303, 307, 308)
 
-    fun detect(homepage: HttpUrl, request: (String) -> Response): Set<SiteSoftware> {
+    fun detect(homepage: HttpUrl, followRedirects: Boolean = true, request: (String) -> Response): Set<SiteSoftware> {
         var target = homepage
         repeat(2) { attempt ->
             request(target.toString()).use { response ->
                 if (response.code in redirectCodes) {
+                    if (!followRedirects) return emptySet()
                     target = redirectTarget(homepage, response, attempt)
                 } else {
                     return classifyResponse(response)

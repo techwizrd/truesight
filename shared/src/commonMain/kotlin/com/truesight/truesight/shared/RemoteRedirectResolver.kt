@@ -5,7 +5,11 @@ object RemoteRedirectResolver {
 
     data class FollowResult(
         val resolvedUrl: String,
-        val redirectCount: Int
+        val redirectCount: Int,
+        val linkedPage: String? = null,
+        val metadataFailed: Boolean = false,
+        val paramsRemoved: Int = 0,
+        val rejectedDestination: Boolean = false
     )
 
     fun interface RedirectNetworkClient {
@@ -31,30 +35,42 @@ object RemoteRedirectResolver {
         policy: CleanerPolicy,
         networkClient: RedirectNetworkClient,
         bodyFetcher: BodyFetcher,
-        logger: (level: LogLevel, message: String, error: Throwable?) -> Unit = { _, _, _ -> }
+        logger: (level: LogLevel, message: String, error: Throwable?) -> Unit = { _, _, _ -> },
+        beforeMetadata: (FollowResult) -> Unit = {}
     ): FollowResult {
-        if (!policy.remoteResolutionEnabled || !isSafeRemoteUrl(url) || !shouldFollow(url, policy)) {
-            logger(LogLevel.DEBUG, "Skipping remote follow for url=$url", null)
-            return FollowResult(resolvedUrl = url, redirectCount = 0)
+        if (!policy.remoteResolutionEnabled || !isSafeRemoteUrl(url)) return FollowResult(url, 0)
+        val host = UrlPartsParser.parse(url)?.host ?: return FollowResult(url, 0)
+        val lookup = if (policy.canFindPageForHost(host)) PostLookup.from(url) else null
+        if (lookup != null) {
+            beforeMetadata(FollowResult(url, 0))
+            return lookupPost(url, lookup, bodyFetcher)
         }
-
-        logger(LogLevel.DEBUG, "Starting remote follow for url=$url", null)
-        val chainResult = followRedirectChain(url, networkClient, logger)
-        val followed = chainResult.resolvedUrl
-        logger(LogLevel.DEBUG, "Redirect chain resolved to=$followed", null)
-
-        val redditDestination = resolveRedditDestination(followed, bodyFetcher, logger)
-        val finalUrl = redditDestination ?: followed
-        val redditRedirectCount = if (redditDestination != null && redditDestination != followed) 1 else 0
-        val redirectCount = chainResult.redirectCount + redditRedirectCount
-        logger(LogLevel.DEBUG, "Final resolved url=$finalUrl", null)
-        return FollowResult(resolvedUrl = finalUrl, redirectCount = redirectCount)
+        val result = if (policy.canFollowRedirects && shouldFollow(url, policy)) {
+            followRedirectChain(url, policy, networkClient, logger)
+        } else {
+            FollowResult(url, 0)
+        }
+        if (!policy.canFindPages || !policy.redditPagesEnabled) return result
+        return resolveRedditDestination(result, bodyFetcher, beforeMetadata)
     }
 
-    private data class RedirectChainResult(
-        val resolvedUrl: String,
-        val redirectCount: Int
-    )
+    private fun lookupPost(url: String, lookup: PostLookup, fetcher: BodyFetcher): FollowResult {
+        val body = fetcher.fetchBody(lookup.endpoint) ?: return FollowResult(url, 0, metadataFailed = true)
+        return try {
+            FollowResult(url, 0, lookup.destination(body)?.takeIf(::isSafeRemoteUrl))
+        } catch (_: IllegalArgumentException) {
+            FollowResult(url, 0, metadataFailed = true)
+        }
+    }
+
+    /** Only for an external page explicitly selected by the user. Never discover nested posts. */
+    fun followLinkedPage(url: String, policy: CleanerPolicy, networkClient: RedirectNetworkClient): FollowResult {
+        val host = UrlPartsParser.parse(url)?.host ?: return FollowResult(url, 0)
+        if (!policy.canFollowRedirects || !policy.isRedirectEnabledForHost(host) || !isSafeRemoteUrl(url)) {
+            return FollowResult(url, 0)
+        }
+        return followRedirectChain(url, policy, networkClient) { _, _, _ -> }
+    }
 
     private fun isSafeRemoteUrl(url: String): Boolean {
         val parts = UrlPartsParser.parse(url) ?: return false
@@ -80,29 +96,25 @@ object RemoteRedirectResolver {
 
     private fun followRedirectChain(
         url: String,
+        policy: CleanerPolicy,
         networkClient: RedirectNetworkClient,
         logger: (level: LogLevel, message: String, error: Throwable?) -> Unit
-    ): RedirectChainResult {
-        var current = url
-        var redirectCount = 0
-        // The supported-host check applies only to entry; intermediate hosts may include ad services.
+    ): FollowResult {
+        var result = FollowResult(url, 0)
         repeat(5) { hop ->
-            val location = networkClient.fetchRedirectLocation(current)
-                ?: return RedirectChainResult(resolvedUrl = current, redirectCount = redirectCount)
-            val next = resolveLocation(current, location)
-            if (!isSafeRemoteUrl(next)) {
-                return RedirectChainResult(resolvedUrl = current, redirectCount = redirectCount)
-            }
-            if (next == current) {
-                logger(LogLevel.DEBUG, "Hop ${hop + 1}: redirect target same as current, stopping at=$current", null)
-                return RedirectChainResult(resolvedUrl = current, redirectCount = redirectCount)
-            }
-            logger(LogLevel.DEBUG, "Hop ${hop + 1}: $current -> $next", null)
-            current = next
-            redirectCount += 1
+            val current = result.resolvedUrl
+            val host = UrlPartsParser.parse(current)?.host ?: return result
+            if (!policy.isRedirectEnabledForHost(host)) return result
+            val location = networkClient.fetchRedirectLocation(current) ?: return result
+            val raw = resolveLocation(current, location)
+            if (!isSafeRemoteUrl(raw)) return result
+            val next = UrlCleanerCore.cleanWithStats(raw, policy)
+            if (!isSafeRemoteUrl(next.cleanedUrl)) return result.copy(rejectedDestination = true)
+            if (next.cleanedUrl == current) return result
+            logger(LogLevel.DEBUG, "Followed redirect ${hop + 1}", null)
+            result = FollowResult(next.cleanedUrl, hop + 1, paramsRemoved = result.paramsRemoved + next.paramsRemoved)
         }
-        logger(LogLevel.DEBUG, "Reached max redirect hops at=$current", null)
-        return RedirectChainResult(resolvedUrl = current, redirectCount = redirectCount)
+        return result
     }
 
     private fun resolveLocation(baseUrl: String, location: String): String {
@@ -167,49 +179,22 @@ object RemoteRedirectResolver {
         return if (trailingSlash && normalized != "/") "$normalized/" else normalized
     }
 
+    private val postId = Regex("/comments/([a-zA-Z0-9]+)(?:/|[.]json$|$)")
+
     private fun resolveRedditDestination(
-        url: String,
+        result: FollowResult,
         bodyFetcher: BodyFetcher,
-        logger: (level: LogLevel, message: String, error: Throwable?) -> Unit
-    ): String? {
-        val parts = UrlPartsParser.parse(url) ?: return null
-        if (!DomainMatchers.isRedditHost(parts.host)) {
-            return null
-        }
-
-        if (!parts.path.contains("/comments/")) {
-            logger(LogLevel.DEBUG, "Reddit url has no comments path, skipping json resolve: $url", null)
-            return null
-        }
-
-        val jsonUrl = buildRedditJsonUrl(parts)
-        logger(LogLevel.DEBUG, "Resolving reddit destination via json=$jsonUrl", null)
-        val body = bodyFetcher.fetchBody(jsonUrl) ?: return null
-
-        val postData = RedditPostDataParser.parseFirstPostData(body)
-        if (postData == null) {
-            logger(LogLevel.DEBUG, "Unable to locate reddit post data object", null)
-            return null
-        }
-
-        if (postData.isSelf || postData.postHint == "self") {
-            logger(LogLevel.DEBUG, "Reddit self post detected, keeping permalink", null)
-            return null
-        }
-
-        val destination = postData.destinationUrl
-
-        if (destination != null && (isSafeRemoteUrl(destination))) {
-            if (!isExternalRedditDestination(destination)) {
-                logger(LogLevel.DEBUG, "Reddit destination is internal, keeping permalink", null)
-                return null
-            }
-            logger(LogLevel.DEBUG, "Resolved reddit destination=$destination", null)
-            return destination
-        }
-
-        logger(LogLevel.DEBUG, "Reddit destination missing or invalid", null)
-        return null
+        beforeMetadata: (FollowResult) -> Unit
+    ): FollowResult {
+        val parts = UrlPartsParser.parse(result.resolvedUrl) ?: return result
+        if (!DomainMatchers.isRedditHost(parts.host) || parts.isSigned()) return result
+        val id = postId.find(parts.path)?.groupValues?.get(1) ?: return result
+        beforeMetadata(result)
+        val body = bodyFetcher.fetchBody(buildRedditJsonUrl(parts))
+        val post = body?.let(RedditPostDataParser::parseFirstPostData)
+        if (post == null || !id.equals(post.id, ignoreCase = true)) return result.copy(metadataFailed = true)
+        if (post.isSelf || post.postHint == "self") return result
+        return result.copy(linkedPage = post.destinationUrl?.takeIf { isSafeRemoteUrl(it) && isExternalRedditDestination(it) })
     }
 
     private fun isExternalRedditDestination(destination: String): Boolean {
@@ -238,18 +223,12 @@ object RemoteRedirectResolver {
             "${parts.path.trimEnd('/')}.json"
         }
 
-        val query = if (parts.rawQuery.isNullOrBlank()) {
-            "raw_json=1"
-        } else {
-            "${parts.rawQuery}&raw_json=1"
-        }
-
         return UrlParts(
             scheme = parts.scheme,
             authority = parts.authority,
             host = parts.host,
             path = pathWithJson,
-            rawQuery = query,
+            rawQuery = "raw_json=1&limit=0&depth=1",
             rawFragment = null
         ).build()
     }

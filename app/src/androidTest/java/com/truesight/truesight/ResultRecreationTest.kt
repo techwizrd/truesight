@@ -5,6 +5,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,6 +33,18 @@ class ResultRecreationTest {
         composeRule.waitUntilAtLeastOneExists(hasTestTag("result_cleaned_url"), timeoutMillis = 10_000)
         composeRule.onNodeWithText("Compare with original").performClick()
         composeRule.onNodeWithTag("result_original_url").assertIsDisplayed()
+    }
+
+    @Test
+    fun restoresNestedSettingsAndBackDestination() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            composeRule.onNodeWithContentDescription("Open settings").performClick()
+            composeRule.onNodeWithText("Reddit").performScrollTo().performClick()
+            scenario.recreate()
+            composeRule.onNodeWithContentDescription("Reddit, Find linked pages").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Back to settings").performClick()
+            composeRule.onNodeWithText("Reddit").assertIsDisplayed()
+        }
     }
 
     @Test

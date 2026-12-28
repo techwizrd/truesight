@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewModelScope
 import com.truesight.truesight.shared.CleanerPolicyStore
 import kotlinx.coroutines.Job
@@ -36,22 +39,30 @@ internal data class CleanerUiState(
     val currentScreen: AppScreen = AppScreen.Cleaner,
     val isCleaning: Boolean = false,
     val progress: ResolutionProgress? = null,
+    val pageChoice: LinkedPageChoice? = null,
     val resolutionUnavailable: Boolean = false
 )
 
 internal class CleanerViewModel(
-    private val settingsStore: CleanerPolicyStore
+    private val settingsStore: CleanerPolicyStore,
+    private val navigation: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
     private var cleaningJob: Job? = null
     private val requestTracker = LatestRequestTracker()
 
     var uiState by mutableStateOf(
-        CleanerUiState(policy = settingsStore.loadPolicy())
+        CleanerUiState(policy = settingsStore.loadPolicy(), currentScreen = navigation["screen"] ?: AppScreen.Cleaner)
     )
         private set
 
+    private fun navigate(screen: AppScreen) {
+        navigation["screen"] = screen
+        uiState = uiState.copy(currentScreen = screen)
+    }
+
     fun onInputTextChanged(input: String) {
         requestTracker.nextRequestId()
+        uiState.pageChoice?.cancelPending()
         cleaningJob?.cancel()
         uiState = CleanerUiState(inputText = input, policy = uiState.policy, currentScreen = uiState.currentScreen)
     }
@@ -75,23 +86,24 @@ internal class CleanerViewModel(
     }
 
     fun openSettings() {
-        uiState = uiState.copy(currentScreen = AppScreen.Settings)
+        navigate(AppScreen.Settings)
     }
 
     fun openPrivacy() {
-        uiState = uiState.copy(currentScreen = AppScreen.Privacy)
+        navigate(AppScreen.Privacy)
     }
 
     fun openNotices() {
-        uiState = uiState.copy(currentScreen = AppScreen.Notices)
+        navigate(AppScreen.Notices)
     }
 
     fun backToCleaner() {
-        uiState = uiState.copy(currentScreen = if (uiState.currentScreen == AppScreen.Privacy || uiState.currentScreen == AppScreen.Notices) AppScreen.Settings else AppScreen.Cleaner)
+        navigate(if (uiState.currentScreen == AppScreen.Privacy || uiState.currentScreen == AppScreen.Notices) AppScreen.Settings else AppScreen.Cleaner)
     }
 
     fun onPolicyChanged(updatedPolicy: CleanerPolicy) {
         requestTracker.nextRequestId()
+        uiState.pageChoice?.cancelPending()
         cleaningJob?.cancel()
         settingsStore.savePolicy(updatedPolicy)
         uiState = CleanerUiState(uiState.inputText, policy = updatedPolicy, currentScreen = uiState.currentScreen)
@@ -99,6 +111,7 @@ internal class CleanerViewModel(
 
     private fun cleanFirstUrlFromText(sourceText: String) {
         val requestId = requestTracker.nextRequestId()
+        uiState.pageChoice?.cancelPending()
         cleaningJob?.cancel()
         cleaningJob = viewModelScope.launch {
             uiState = uiState.copy(
@@ -139,6 +152,7 @@ internal class CleanerViewModel(
                     },
                     isCleaning = false,
                     progress = uiState.progress.takeIf { cleanResult.resolutionUnavailable },
+                    pageChoice = cleanResult.pageChoice(viewModelScope, settingsStore),
                     resolutionUnavailable = cleanResult.resolutionUnavailable
                 )
             }
@@ -151,10 +165,10 @@ internal class CleanerViewModelFactory(
 ) : ViewModelProvider.Factory {
     private val appContext = context.applicationContext
 
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+    override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
         if (modelClass.isAssignableFrom(CleanerViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return CleanerViewModel(CleanerSettingsStore(appContext)) as T
+            return CleanerViewModel(CleanerSettingsStore(appContext), extras.createSavedStateHandle()) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

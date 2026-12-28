@@ -43,6 +43,7 @@ internal fun ResolutionStatus(progress: ResolutionProgress?, onCancel: () -> Uni
     val hint = when {
         progress == null -> null
         retry != null -> R.string.redirect_retry_hint
+        progress.metadata -> R.string.checking_linked_page
         progress.homepage -> R.string.checking_homepage
         else -> R.string.redirect_internet
     }
@@ -85,7 +86,7 @@ internal fun ResolutionStatus(progress: ResolutionProgress?, onCancel: () -> Uni
 @Composable
 internal fun resolutionTitle(progress: ResolutionProgress?): String = when {
     progress == null -> stringResource(R.string.status_cleaning)
-    progress.homepage -> stringResource(R.string.checking_host, progress.host)
+    progress.homepage || progress.metadata -> stringResource(R.string.checking_host, progress.host)
     progress.redirects == 0 -> stringResource(R.string.following_host, progress.host)
     else -> stringResource(R.string.redirect_host, progress.redirects, progress.host)
 }

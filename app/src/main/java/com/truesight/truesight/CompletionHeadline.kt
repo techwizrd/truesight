@@ -57,16 +57,7 @@ internal fun rememberCompletedCheck(loading: Boolean, progress: ResolutionProgre
 @Composable
 internal fun CompletionHeadline(title: String, previous: String?, modifier: Modifier) {
     val style = MaterialTheme.typography.titleLarge
-    val context = LocalContext.current
-    val animate = remember(previous, title) {
-        if (previous == null) {
-            false
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ValueAnimator.areAnimatorsEnabled()
-        } else {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-        }
-    }
+    val animate = previous != null && motionEnabled()
     if (previous == null) {
         Text(title, modifier, style = style)
         return
@@ -137,5 +128,15 @@ private fun CompletionIcon(fade: Float, exit: Float) {
             modifier = Modifier.size(24.dp).graphicsLayer { alpha = fade * (1f - FastOutSlowInEasing.transform(exit)) },
             tint = MaterialTheme.colorScheme.primary
         )
+    }
+}
+
+@Composable
+internal fun motionEnabled(): Boolean {
+    val context = LocalContext.current
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        ValueAnimator.areAnimatorsEnabled()
+    } else {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }
 }

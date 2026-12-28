@@ -7,9 +7,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
 
 internal data class RedditPostData(
+    val id: String?,
     val isSelf: Boolean,
     val postHint: String?,
     val destinationUrl: String?
@@ -23,6 +23,7 @@ internal object RedditPostDataParser {
         val postData = findFirstPostDataObject(root) ?: return null
 
         return RedditPostData(
+            id = postData.string("id"),
             isSelf = postData.boolean("is_self") == true,
             postHint = postData.string("post_hint"),
             destinationUrl = postData.string("url_overridden_by_dest") ?: postData.string("url")
@@ -39,11 +40,12 @@ internal object RedditPostDataParser {
         val children = listingData["children"] as? JsonArray ?: return null
         val firstChild = children.firstOrNull() as? JsonObject ?: return null
 
+        if (firstChild.string("kind") != "t3") return null
         return firstChild.objectAt("data")
     }
 
     private fun JsonObject.objectAt(key: String): JsonObject? {
-        return this[key]?.jsonObject
+        return this[key] as? JsonObject
     }
 
     private fun JsonObject.string(key: String): String? {

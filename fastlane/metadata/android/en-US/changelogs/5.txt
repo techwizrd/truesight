@@ -1,0 +1,4 @@
+• Share a cleaned post or its linked page from Reddit, Hacker News, Lobste.rs or Bluesky.
+• Control redirects, homepage checks and linked pages separately. Turning off online checks preserves your choices.
+• Remove tracking from seven more vendors offline and clean each redirect before following it.
+• Keep resolved links when optional checks fail. Improved TalkBack and large-text support.

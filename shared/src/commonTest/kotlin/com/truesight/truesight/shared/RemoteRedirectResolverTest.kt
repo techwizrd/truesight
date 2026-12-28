@@ -22,10 +22,38 @@ class RemoteRedirectResolverTest {
                 },
                 RemoteRedirectResolver.BodyFetcher { error("Unexpected body request") }
             )
-            assertEquals(destination, result.resolvedUrl)
+            assertEquals("https://publisher.example/article", result.resolvedUrl)
+            assertEquals(1, result.paramsRemoved)
             assertEquals(3, result.redirectCount)
-            assertEquals(listOf(start, ad, relative, destination), requested)
+            assertEquals(listOf(start, ad, relative, result.resolvedUrl), requested)
         }
+    }
+
+    @Test
+    fun everyHopHonorsExceptionsAndCountsOnlyRemovedFields() {
+        val start = "https://amzn.to/check"
+        val middle = "https://ad.example/track?tw_adid=42&id=7"
+        val signed = "https://shop.example/file?sig=abc&utm_source=required"
+        val excluded = "https://www.amazon.com/dp/123?tag=keep&utm_source=keep"
+        val requests = mutableListOf<String>()
+        val policy = CleanerPolicy(
+            remoteResolutionEnabled = true,
+            amazonStripEnabled = false,
+            adTracking = AdTrackingPolicy(tripleWhaleEnabled = false)
+        )
+        val result = RemoteRedirectResolver.followWithResult(start, policy, {
+            requests += it
+            when (it) {
+                start -> "$middle&utm_source=remove"
+                middle -> signed
+                signed -> excluded
+                excluded -> "https://shop.example/product?id=4&fbclid=click"
+                else -> null
+            }
+        }, { error("Unexpected lookup") })
+        assertEquals(listOf(start, middle, signed, excluded, "https://shop.example/product?id=4"), requests)
+        assertEquals(2, result.paramsRemoved)
+        assertEquals(4, result.redirectCount)
     }
 
     @Test
@@ -117,7 +145,7 @@ class RemoteRedirectResolverTest {
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { null }
         )
 
-        assertEquals("https://www.amazon.com/dp/B000123456?tag=mytag-20", resolved)
+        assertEquals("https://www.amazon.com/dp/B000123456", resolved)
     }
 
     @Test
@@ -128,7 +156,9 @@ class RemoteRedirectResolverTest {
                 "data": {
                   "children": [
                     {
+                      "kind": "t3",
                       "data": {
+                        "id": "abc123",
                         "url_overridden_by_dest": "https:\/\/example.com\/article?utm_source=reddit&id=42"
                       }
                     }
@@ -138,14 +168,16 @@ class RemoteRedirectResolverTest {
             ]
         """.trimIndent()
 
-        val resolved = RemoteRedirectResolver.followIfNeeded(
+        val resolved = RemoteRedirectResolver.followWithResult(
             url = "https://www.reddit.com/r/test/comments/abc123/some-post/",
             policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { null },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
 
-        assertEquals("https://example.com/article?utm_source=reddit&id=42", resolved)
+        assertEquals("https://www.reddit.com/r/test/comments/abc123/some-post/", resolved.resolvedUrl)
+        assertEquals(0, resolved.redirectCount)
+        assertEquals("https://example.com/article?utm_source=reddit&id=42", resolved.linkedPage)
     }
 
     @Test
@@ -159,6 +191,7 @@ class RemoteRedirectResolverTest {
                     {
                       "kind": "t3",
                       "data": {
+                        "id": "abc123",
                         "is_self": true,
                         "post_hint": "self",
                         "url": "https:\/\/www.reddit.com\/r\/test\/comments\/abc123\/some-post\/",
@@ -171,14 +204,15 @@ class RemoteRedirectResolverTest {
             ]
         """.trimIndent()
 
-        val resolved = RemoteRedirectResolver.followIfNeeded(
+        val resolved = RemoteRedirectResolver.followWithResult(
             url = permalink,
             policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { null },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
 
-        assertEquals(permalink, resolved)
+        assertEquals(permalink, resolved.resolvedUrl)
+        assertEquals(null, resolved.linkedPage)
     }
 
     @Test
@@ -196,6 +230,7 @@ class RemoteRedirectResolverTest {
                     {
                       "kind": "t3",
                       "data": {
+                        "id": "abc123",
                         "is_self": false,
                         "url_overridden_by_dest": "https:\/\/example.com\/story",
                         "url": "https:\/\/example.com\/story"
@@ -207,14 +242,16 @@ class RemoteRedirectResolverTest {
             ]
         """.trimIndent()
 
-        val resolved = RemoteRedirectResolver.followIfNeeded(
+        val resolved = RemoteRedirectResolver.followWithResult(
             url = "https://www.reddit.com/r/test/comments/abc123/some-post/",
             policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { null },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
 
-        assertEquals("https://example.com/story", resolved)
+        assertEquals("https://www.reddit.com/r/test/comments/abc123/some-post/", resolved.resolvedUrl)
+        assertEquals(0, resolved.redirectCount)
+        assertEquals("https://example.com/story", resolved.linkedPage)
     }
 
     @Test
@@ -231,6 +268,7 @@ class RemoteRedirectResolverTest {
                     {
                       "kind": "t3",
                       "data": {
+                        "id": "1r6eevy",
                         "is_self": false,
                         "post_hint": "link",
                         "url_overridden_by_dest": "https:\/\/www.reddit.com\/gallery\/1r6eevy"
@@ -242,14 +280,15 @@ class RemoteRedirectResolverTest {
             ]
         """.trimIndent()
 
-        val resolved = RemoteRedirectResolver.followIfNeeded(
+        val resolved = RemoteRedirectResolver.followWithResult(
             url = shareUrl,
             policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { redirects[it] },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
 
-        assertEquals(permalink, resolved)
+        assertEquals(permalink, resolved.resolvedUrl)
+        assertEquals(null, resolved.linkedPage)
     }
 
     @Test
@@ -265,7 +304,7 @@ class RemoteRedirectResolverTest {
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { null }
         )
 
-        assertEquals("https://amzn.to/landing/page?utm_source=ad&id=9", resolved)
+        assertEquals("https://amzn.to/landing/page?id=9", resolved)
     }
 
     @Test
@@ -311,6 +350,7 @@ class RemoteRedirectResolverTest {
                     {
                       "kind": "t3",
                       "data": {
+                        "id": "abc123",
                         "is_self": false,
                         "url_overridden_by_dest": "https:\/\/preview.redd.it\/thumb.jpg"
                       }
@@ -321,13 +361,14 @@ class RemoteRedirectResolverTest {
             ]
         """.trimIndent()
 
-        val resolved = RemoteRedirectResolver.followIfNeeded(
+        val resolved = RemoteRedirectResolver.followWithResult(
             url = permalink,
             policy = CleanerPolicy(remoteResolutionEnabled = true),
             networkClient = RemoteRedirectResolver.RedirectNetworkClient { null },
             bodyFetcher = RemoteRedirectResolver.BodyFetcher { jsonBody }
         )
 
-        assertEquals(permalink, resolved)
+        assertEquals(permalink, resolved.resolvedUrl)
+        assertEquals(null, resolved.linkedPage)
     }
 }

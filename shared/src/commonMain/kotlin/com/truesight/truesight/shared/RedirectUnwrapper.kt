@@ -44,7 +44,7 @@ object RedirectUnwrapper {
         var currentParts = parsedUrl
         repeat(maxDepth) {
             val parts = currentParts ?: UrlPartsParser.parse(current) ?: return current
-            if (!policy.isRedirectEnabledForHost(parts.host)) {
+            if (!policy.canUnwrap(parts.host)) {
                 return current
             }
 
