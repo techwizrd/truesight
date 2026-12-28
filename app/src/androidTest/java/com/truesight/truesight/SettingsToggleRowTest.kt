@@ -108,29 +108,45 @@ class SettingsToggleRowTest {
             val pages = composeRule.onNodeWithText("Find linked pages")
             val home = composeRule.onNodeWithText("Check site homepages")
             val reddit = composeRule.onNodeWithText("Reddit")
-            val back = composeRule.onNodeWithContentDescription("Back to settings")
             val redditPages = composeRule.onNodeWithContentDescription("Reddit, Find linked pages")
             master.performClick()
             for (row in listOf(redirects, pages, home)) row.assertIsNotEnabled().assertIsOff()
             reddit.performScrollTo().performClick()
-            redditPages.assertIsNotEnabled().assertIsOff()
+            redditPages.performScrollTo().assertIsNotEnabled().assertIsOff()
             composeRule.onNodeWithContentDescription("Reddit, Remove tracking redirects").assertIsEnabled().assertIsOn()
-            back.performClick()
             master.performScrollTo().performClick()
             redirects.assertIsEnabled().assertIsOn()
             home.assertIsEnabled().assertIsOff()
             pages.assertIsEnabled().assertIsOn().performClick()
-            reddit.performScrollTo().performClick()
-            redditPages.assertIsNotEnabled().assertIsOff()
-            back.performClick()
+            redditPages.performScrollTo().assertIsNotEnabled().assertIsOff()
             pages.performScrollTo().performClick()
-            reddit.performScrollTo().performClick()
-            redditPages.assertIsEnabled().assertIsOn()
+            redditPages.performScrollTo().assertIsEnabled().assertIsOn()
             composeRule.onNodeWithContentDescription("Reddit, Follow redirects").assertIsEnabled().assertIsOff()
             composeRule.runOnIdle { assertTrue(store.loadPolicy() == mixed) }
         } finally {
             store.savePolicy(original)
         }
+    }
+
+    @Test
+    fun ruleSectionsExpandIndependentlyAndKeepTheirStateAcrossPrivacy() {
+        composeRule.setContent { TruesightTheme { LinkStripperApp(null) } }
+        composeRule.onNodeWithContentDescription("Open settings").performClick()
+        val general = composeRule.onNodeWithText("General tracking")
+        val reddit = composeRule.onNodeWithText("Reddit")
+        val collapsed = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed")
+        val expanded = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded")
+        general.performScrollTo().assert(collapsed).performClick().assert(expanded)
+        reddit.performScrollTo().assert(collapsed).performClick().assert(expanded)
+        composeRule.onNodeWithText("Privacy policy").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Back to settings").performClick()
+        composeRule.onNodeWithText("Privacy policy").assertIsDisplayed()
+        reddit.assert(expanded).performScrollTo().performClick().assert(collapsed)
+        composeRule.onNodeWithContentDescription("Reddit, Strip parameters").assertDoesNotExist()
+        general.assert(expanded)
+        composeRule.onNodeWithText("Strip UTM parameters (utm_*)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back to cleaner").performClick()
+        composeRule.onNodeWithContentDescription("Open settings").assertIsDisplayed()
     }
 
     @Test

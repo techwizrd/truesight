@@ -30,9 +30,22 @@ internal class LinkReportViewModel : ViewModel() {
     var navigationFailed by mutableStateOf(false)
         private set
 
+    var kind by mutableStateOf(ReportKind.Link)
+        private set
+
+    fun openGeneral(environment: LinkReportEnvironment) {
+        start(ReportKind.General, formatGeneralReport(environment), emptyList())
+    }
+
     fun open(result: LinkReportContext, environment: LinkReportEnvironment) {
-        links = listOf(result.originalUrl, result.cleanedUrl).filter { it.isNotBlank() }.sortedByDescending { it.length }
-        initial = formatLinkReport(result, environment)
+        val urls = listOf(result.originalUrl, result.cleanedUrl).filter { it.isNotBlank() }.sortedByDescending { it.length }
+        start(ReportKind.Link, formatLinkReport(result, environment), urls)
+    }
+
+    private fun start(reportKind: ReportKind, template: String, urls: List<String>) {
+        kind = reportKind
+        links = urls
+        initial = template
         linksRemoved = false
         body = initial
         navigationFailed = false

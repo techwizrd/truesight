@@ -9,6 +9,30 @@ import org.junit.Test
 
 class LinkReportTest {
     @Test
+    fun generalReportClearsLinkDataAndUsesItsOwnDraftTitle() {
+        val model = LinkReportViewModel()
+        val environment = LinkReportEnvironment("1.0", "16")
+        val link = LinkReportContext("https://example.com/?secret", "https://example.com/", 1, 0, false)
+        model.open(link, environment)
+        model.removeLinks()
+        model.openGeneral(environment)
+        val body = requireNotNull(model.body)
+        assertFalse(model.hasLinks || model.linksRemoved || model.edited)
+        assertFalse(body.contains("example.com") || body.contains("URL") || body.contains("Parameters removed"))
+        assertTrue(body.contains("App version: 1.0") && body.contains("Android version: 16"))
+        model.edit("Edited & reviewed")
+        val draft = prepareIssueDraft(requireNotNull(model.body), model.kind)
+        assertEquals("title=Truesight+issue&body=Edited+%26+reviewed", URI(draft.url).rawQuery)
+        val long = prepareIssueDraft("x".repeat(5000), model.kind)
+        assertTrue(long.copyReport)
+        assertEquals("title=Truesight+issue", URI(long.url).rawQuery)
+        model.dismiss()
+        model.open(link, environment)
+        assertEquals(ReportKind.Link, model.kind)
+        assertTrue(model.hasLinks)
+    }
+
+    @Test
     fun removingLinksPreservesEditsAndClearsOverlappingUrls() {
         val model = LinkReportViewModel()
         model.open(LinkReportContext("https://example.com/?utm_source=ad", "https://example.com/", 1, 0, false), LinkReportEnvironment(null, "16"))

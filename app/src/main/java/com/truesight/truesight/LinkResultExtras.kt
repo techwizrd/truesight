@@ -100,7 +100,9 @@ internal fun LinkReportDialog(
     onOpen: (IssueDraftLink, String) -> Boolean
 ) {
     val body = model.body ?: return
-    val draft = remember(body) { prepareIssueDraft(body) }
+    val kind = model.kind
+    val draft = remember(body, kind) { prepareIssueDraft(body, kind) }
+    val title = stringResource(if (kind == ReportKind.General) R.string.report_issue else R.string.report_link)
     var confirm by remember { mutableStateOf(false) }
     val cancel = { if (model.edited) confirm = true else model.dismiss() }
     Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -117,7 +119,7 @@ internal fun LinkReportDialog(
                         IconButton(onClick = cancel) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cancel))
                         }
-                        Text(stringResource(R.string.report_link), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     }
                     val content = if (scrollAll) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll)
                     Column(content, verticalArrangement = Arrangement.spacedBy(12.dp)) {

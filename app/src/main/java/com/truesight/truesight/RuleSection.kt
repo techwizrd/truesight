@@ -1,6 +1,6 @@
 package com.truesight.truesight
 
-internal enum class RulePage(val title: Int) {
+internal enum class RuleSection(val title: Int) {
     General(R.string.settings_general_tracking_title),
     Vendors(R.string.settings_ad_tracking_title),
     Amazon(R.string.domain_amazon),

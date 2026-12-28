@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.lifecycle.ViewModelProvider
@@ -36,14 +37,35 @@ class ResultRecreationTest {
     }
 
     @Test
-    fun restoresNestedSettingsAndBackDestination() {
+    fun restoresInlineSettingsAndScrollPosition() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             composeRule.onNodeWithContentDescription("Open settings").performClick()
             composeRule.onNodeWithText("Reddit").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Reddit, Find linked pages").performScrollTo()
             scenario.recreate()
             composeRule.onNodeWithContentDescription("Reddit, Find linked pages").assertIsDisplayed()
-            composeRule.onNodeWithContentDescription("Back to settings").performClick()
-            composeRule.onNodeWithText("Reddit").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Back to cleaner").performClick()
+            composeRule.onNodeWithContentDescription("Open settings").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun settingsReportReviewsEditsWithoutIncludingTheLastLink() {
+        ActivityScenario.launch<MainActivity>(shareIntent(MainActivity::class.java)).use { scenario ->
+            expandComparison()
+            composeRule.onNodeWithContentDescription("Open settings").performClick()
+            composeRule.onNodeWithText("Report an issue").performScrollTo().performClick()
+            composeRule.onNodeWithText("Steps to reproduce:", substring = true).assertExists()
+            composeRule.onNodeWithText("Remove both links").assertDoesNotExist()
+            composeRule.onNodeWithText("Open GitHub draft").assertIsDisplayed()
+            composeRule.onNodeWithTag("link_report_body").performTextReplacement("Edited general issue")
+            scenario.recreate()
+            composeRule.onNodeWithText("Edited general issue").assertExists()
+            composeRule.onNodeWithContentDescription("Cancel").performClick()
+            composeRule.onNodeWithText("Discard").performClick()
+            composeRule.onNodeWithTag("link_report_body").assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("Back to cleaner").assertIsDisplayed()
+            composeRule.onNodeWithText("Report an issue").assertIsDisplayed()
         }
     }
 

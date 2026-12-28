@@ -1,6 +1,7 @@
 package com.truesight.truesight
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -17,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,12 +28,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,32 +48,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
+private const val EXPANDED_ARROW_DEGREES = 180f
+
 @Composable
 internal fun SettingsScreenContent(
-    uiState: CleanerUiState,
-    cleanerViewModel: CleanerViewModel,
-    page: RulePage?,
-    open: (RulePage) -> Unit
+    policy: CleanerPolicy,
+    model: CleanerViewModel,
+    reporting: Boolean,
+    onReportIssue: () -> Unit
 ) {
-    val title = stringResource(page?.title ?: R.string.cleaning_preferences_title)
-    val state = rememberSaveableStateHolder()
-    state.SaveableStateProvider(page?.name ?: "settings") {
-        Column(
-            Modifier.semantics { paneTitle = title }.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (page == null) {
-                SettingsIndex(uiState.policy, cleanerViewModel, open)
-            } else {
-                SettingsGroup { Rules(page, uiState.policy, cleanerViewModel::onPolicyChanged) }
-            }
-        }
+    val title = stringResource(R.string.cleaning_preferences_title)
+    Column(
+        Modifier.semantics { paneTitle = title }.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SettingsIndex(policy, model, reporting, onReportIssue)
     }
 }
 
 @Composable
-private fun SettingsIndex(policy: CleanerPolicy, model: CleanerViewModel, open: (RulePage) -> Unit) {
-    val context = LocalContext.current
+private fun SettingsIndex(policy: CleanerPolicy, model: CleanerViewModel, reporting: Boolean, onReportIssue: () -> Unit) {
     OnlineChecks(policy.remoteResolutionEnabled, policy) {
         model.onPolicyChanged(policy.copy(remoteResolutionEnabled = it))
     }
@@ -90,16 +87,28 @@ private fun SettingsIndex(policy: CleanerPolicy, model: CleanerViewModel, open: 
     }
     SectionTitle(R.string.cleaning_rules)
     SettingsGroup {
-        RulePage.entries.forEachIndexed { index, page ->
+        RuleSection.entries.forEachIndexed { index, section ->
             if (index > 0) HorizontalDivider()
-            SettingsRow(page.title) { open(page) }
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            SettingsRow(section.title, expanded) { expanded = !expanded }
+            AnimatedVisibility(expanded) {
+                Column(Modifier.padding(start = 16.dp, bottom = 8.dp)) {
+                    Rules(section, policy, model::onPolicyChanged)
+                }
+            }
         }
     }
     SectionTitle(R.string.settings_about)
     SettingsGroup {
         SettingsRow(R.string.privacy_policy, onClick = model::openPrivacy)
         SettingsRow(R.string.open_source_notices, onClick = model::openNotices)
-        SettingsRow(R.string.report_issue) { openUrl(context, ISSUE_ENDPOINT) }
+        val reportRow = remember { BringIntoViewRequester() }
+        var wasReporting by remember { mutableStateOf(reporting) }
+        LaunchedEffect(reporting) {
+            if (wasReporting && !reporting) reportRow.bringIntoView()
+            wasReporting = reporting
+        }
+        SettingsRow(R.string.report_issue, modifier = Modifier.bringIntoViewRequester(reportRow), onClick = onReportIssue)
     }
 }
 
@@ -168,10 +177,16 @@ internal fun OnlineChecks(checked: Boolean, policy: CleanerPolicy = CleanerPolic
 }
 
 @Composable
-private fun SettingsRow(title: Int, expanded: Boolean? = null, disclosure: Boolean = false, onClick: () -> Unit) {
+private fun SettingsRow(
+    title: Int,
+    expanded: Boolean? = null,
+    disclosure: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val state = stringResource(if (expanded == true) R.string.expanded else R.string.collapsed)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp)
+        modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp)
             .semantics { if (expanded != null) stateDescription = state },
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -181,88 +196,88 @@ private fun SettingsRow(title: Int, expanded: Boolean? = null, disclosure: Boole
             style = if (disclosure) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyLarge,
             color = if (disclosure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
         )
-        val icon = when {
-            expanded == true -> Icons.Default.KeyboardArrowUp
-            disclosure -> Icons.Default.KeyboardArrowDown
-            else -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+        if (expanded == null) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        } else {
+            val angle by animateFloatAsState(if (expanded) EXPANDED_ARROW_DEGREES else 0f, label = "Disclosure")
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(angle))
         }
-        Icon(icon, contentDescription = null)
     }
 }
 
 @Composable
-private fun Rule(page: RulePage, label: Int, saved: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+private fun Rule(section: RuleSection, label: Int, saved: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
     SettingsToggleRow(
         label,
         enabled && saved,
         enabled = enabled,
-        accessibleLabel = stringResource(R.string.provider_setting, stringResource(page.title), stringResource(label)),
+        accessibleLabel = stringResource(R.string.provider_setting, stringResource(section.title), stringResource(label)),
         onCheckedChange = change
     )
 }
 
 @Composable
-private fun Rules(page: RulePage, p: CleanerPolicy, update: (CleanerPolicy) -> Unit) {
-    when (page) {
-        RulePage.General -> {
+private fun Rules(section: RuleSection, p: CleanerPolicy, update: (CleanerPolicy) -> Unit) {
+    when (section) {
+        RuleSection.General -> {
             SettingsToggleRow(R.string.setting_strip_utm, p.utmTrackingStripEnabled) { update(p.copy(utmTrackingStripEnabled = it)) }
             Summary(R.string.setting_strip_utm_hint)
         }
-        RulePage.Vendors -> VendorRules(p, update)
-        RulePage.Amazon -> {
-            Rule(page, R.string.setting_follow_redirects, p.amazonRedirectEnabled, p.canFollowRedirects) { update(p.copy(amazonRedirectEnabled = it)) }
-            Rule(page, R.string.unwrap_redirects, p.amazonUnwrapEnabled) { update(p.copy(amazonUnwrapEnabled = it)) }
-            Rule(page, R.string.setting_strip_parameters, p.amazonStripEnabled) { update(p.copy(amazonStripEnabled = it)) }
-            Rule(page, R.string.setting_remove_amazon_affiliate_tag, p.amazonRemoveAffiliateTagEnabled, p.amazonStripEnabled) { update(p.copy(amazonRemoveAffiliateTagEnabled = it)) }
+        RuleSection.Vendors -> VendorRules(p, update)
+        RuleSection.Amazon -> {
+            Rule(section, R.string.setting_follow_redirects, p.amazonRedirectEnabled, p.canFollowRedirects) { update(p.copy(amazonRedirectEnabled = it)) }
+            Rule(section, R.string.unwrap_redirects, p.amazonUnwrapEnabled) { update(p.copy(amazonUnwrapEnabled = it)) }
+            Rule(section, R.string.setting_strip_parameters, p.amazonStripEnabled) { update(p.copy(amazonStripEnabled = it)) }
+            Rule(section, R.string.setting_remove_amazon_affiliate_tag, p.amazonRemoveAffiliateTagEnabled, p.amazonStripEnabled) { update(p.copy(amazonRemoveAffiliateTagEnabled = it)) }
         }
-        RulePage.Amp -> {
-            Rule(page, R.string.unwrap_redirects, p.ampCacheRedirectEnabled) { update(p.copy(ampCacheRedirectEnabled = it)) }
-            Rule(page, R.string.setting_strip_parameters, p.ampCacheStripEnabled) { update(p.copy(ampCacheStripEnabled = it)) }
+        RuleSection.Amp -> {
+            Rule(section, R.string.unwrap_redirects, p.ampCacheRedirectEnabled) { update(p.copy(ampCacheRedirectEnabled = it)) }
+            Rule(section, R.string.setting_strip_parameters, p.ampCacheStripEnabled) { update(p.copy(ampCacheStripEnabled = it)) }
         }
-        RulePage.Bluesky -> {
-            Rule(page, R.string.find_pages, p.blueskyPagesEnabled, p.canFindPages) { update(p.copy(blueskyPagesEnabled = it)) }
+        RuleSection.Bluesky -> {
+            Rule(section, R.string.find_pages, p.blueskyPagesEnabled, p.canFindPages) { update(p.copy(blueskyPagesEnabled = it)) }
         }
-        RulePage.Facebook -> {
-            Rule(page, R.string.unwrap_redirects, p.facebookUnwrapEnabled) { update(p.copy(facebookUnwrapEnabled = it)) }
+        RuleSection.Facebook -> {
+            Rule(section, R.string.unwrap_redirects, p.facebookUnwrapEnabled) { update(p.copy(facebookUnwrapEnabled = it)) }
         }
-        RulePage.GoogleSearch -> {
-            Rule(page, R.string.unwrap_redirects, p.googleSearchUnwrapEnabled) { update(p.copy(googleSearchUnwrapEnabled = it)) }
+        RuleSection.GoogleSearch -> {
+            Rule(section, R.string.unwrap_redirects, p.googleSearchUnwrapEnabled) { update(p.copy(googleSearchUnwrapEnabled = it)) }
         }
-        RulePage.GoogleShare -> {
-            Rule(page, R.string.setting_follow_redirects, p.googleShareRedirectEnabled, p.canFollowRedirects) { update(p.copy(googleShareRedirectEnabled = it)) }
-            Rule(page, R.string.unwrap_redirects, p.googleShareUnwrapEnabled) { update(p.copy(googleShareUnwrapEnabled = it)) }
-            Rule(page, R.string.setting_strip_parameters, p.googleShareStripEnabled) { update(p.copy(googleShareStripEnabled = it)) }
+        RuleSection.GoogleShare -> {
+            Rule(section, R.string.setting_follow_redirects, p.googleShareRedirectEnabled, p.canFollowRedirects) { update(p.copy(googleShareRedirectEnabled = it)) }
+            Rule(section, R.string.unwrap_redirects, p.googleShareUnwrapEnabled) { update(p.copy(googleShareUnwrapEnabled = it)) }
+            Rule(section, R.string.setting_strip_parameters, p.googleShareStripEnabled) { update(p.copy(googleShareStripEnabled = it)) }
         }
-        RulePage.HackerNews -> {
-            Rule(page, R.string.find_pages, p.hackerNewsPagesEnabled, p.canFindPages) { update(p.copy(hackerNewsPagesEnabled = it)) }
+        RuleSection.HackerNews -> {
+            Rule(section, R.string.find_pages, p.hackerNewsPagesEnabled, p.canFindPages) { update(p.copy(hackerNewsPagesEnabled = it)) }
         }
-        RulePage.Instagram -> {
-            Rule(page, R.string.setting_strip_parameters, p.instagramStripEnabled) { update(p.copy(instagramStripEnabled = it)) }
+        RuleSection.Instagram -> {
+            Rule(section, R.string.setting_strip_parameters, p.instagramStripEnabled) { update(p.copy(instagramStripEnabled = it)) }
         }
-        RulePage.Lobsters -> {
-            Rule(page, R.string.find_pages, p.lobstersPagesEnabled, p.canFindPages) { update(p.copy(lobstersPagesEnabled = it)) }
+        RuleSection.Lobsters -> {
+            Rule(section, R.string.find_pages, p.lobstersPagesEnabled, p.canFindPages) { update(p.copy(lobstersPagesEnabled = it)) }
         }
-        RulePage.Reddit -> {
-            Rule(page, R.string.setting_follow_redirects, p.redditRedirectEnabled, p.canFollowRedirects) { update(p.copy(redditRedirectEnabled = it)) }
-            Rule(page, R.string.find_pages, p.redditPagesEnabled, p.canFindPages) { update(p.copy(redditPagesEnabled = it)) }
-            Rule(page, R.string.unwrap_redirects, p.redditUnwrapEnabled) { update(p.copy(redditUnwrapEnabled = it)) }
-            Rule(page, R.string.setting_strip_parameters, p.redditStripEnabled) { update(p.copy(redditStripEnabled = it)) }
+        RuleSection.Reddit -> {
+            Rule(section, R.string.setting_follow_redirects, p.redditRedirectEnabled, p.canFollowRedirects) { update(p.copy(redditRedirectEnabled = it)) }
+            Rule(section, R.string.find_pages, p.redditPagesEnabled, p.canFindPages) { update(p.copy(redditPagesEnabled = it)) }
+            Rule(section, R.string.unwrap_redirects, p.redditUnwrapEnabled) { update(p.copy(redditUnwrapEnabled = it)) }
+            Rule(section, R.string.setting_strip_parameters, p.redditStripEnabled) { update(p.copy(redditStripEnabled = it)) }
         }
     }
-    RuleHints(page, p)
+    RuleHints(section, p)
 }
 
 @Composable
-private fun RuleHints(page: RulePage, p: CleanerPolicy) {
-    val redirects = page in setOf(RulePage.GoogleShare, RulePage.Amazon, RulePage.Reddit)
-    val pages = page in setOf(RulePage.Reddit, RulePage.HackerNews, RulePage.Lobsters, RulePage.Bluesky)
+private fun RuleHints(section: RuleSection, p: CleanerPolicy) {
+    val redirects = section in setOf(RuleSection.GoogleShare, RuleSection.Amazon, RuleSection.Reddit)
+    val pages = section in setOf(RuleSection.Reddit, RuleSection.HackerNews, RuleSection.Lobsters, RuleSection.Bluesky)
     if ((redirects || pages) && !p.remoteResolutionEnabled) {
         Summary(R.string.enable_online)
     } else {
         if (redirects && !p.canFollowRedirects) Summary(R.string.enable_redirects)
         if (pages && !p.canFindPages) Summary(R.string.enable_pages)
     }
-    if (redirects || page in setOf(RulePage.Amp, RulePage.GoogleSearch, RulePage.Facebook)) {
+    if (redirects || section in setOf(RuleSection.Amp, RuleSection.GoogleSearch, RuleSection.Facebook)) {
         Summary(R.string.unwrap_hint)
     }
 }
